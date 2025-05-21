@@ -659,6 +659,17 @@ Aligning quantization-aware training (QAT) with the Booth encoding pipeline.
 
 
 
+Approximate Compression for Error-Balanced Accumulation:
+The work in Design and Analysis of Approximate Compressors for Balanced Error Accumulation in MAC Operator suggests that using approximate compressors in the accumulation stage can reduce power consumption while controlling error. This technique could be integrated into our design to further optimize energy efficiency without significantly sacrificing accuracy.
+
+Flexible Multiple-Precision Techniques:
+The paper New Flexible Multiple-Precision Multiply-Accumulate Unit for Deep Neural Network Training and Inference explores architectures that dynamically adjust precision. Incorporating similar flexible precision (or operand truncation) strategies would allow our MAC unit to adapt to different accuracy requirements, potentially reducing power consumption during lower-precision operations.
+
+Quantization-Enabled MAC Architectures:
+In QuantMAC: Enhancing Hardware Performance in DNNs With Quantize Enabled Multiply-Accumulate Unit, the authors discuss how quantization can enable efficient MAC operations by reducing bit-width and resource usage. This idea complements our design’s focus on low-power operation and could be adopted to further enhance the efficiency of our MAC unit.
+
+Energy-Quality Scalable MAC Architectures for TinyML:
+The conference paper Comparative Analysis and Implementation of Energy-Quality Scalable Multiply-Accumulate Architectures for TinyML Applications provides insights into how scalability in both energy and quality can be achieved. The strategies outlined—particularly regarding the trade-offs between power, accuracy, and area—could be adapted for our design, especially if targeting resource-constrained edge devices.
 
 
 

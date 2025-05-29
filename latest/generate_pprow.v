@@ -1,4 +1,5 @@
 `timescale 1ns/1ps
+(* keep_hierarchy = "soft" *)
 module generate_pprow (
     input wire [2:0] ctrl,   // {zero, neg, ot}
     input wire [7:0] x,      // 8-bit multiplicand

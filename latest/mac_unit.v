@@ -1,4 +1,62 @@
 `timescale 1ns/1ps
+(* keep_hierarchy = "soft" *)
+module mac_unit (
+    input wire clk,                  // Added clock for pipelining
+    input wire reset,               // Added reset
+    input wire [11:0] booth_encoded,
+    input wire [7:0] selected_act,
+    output reg [16:0] full_result   // Changed to reg for pipelining
+);
+
+    // Pipeline stage 1: Partial product generation
+    wire [2:0] ctrl0 = booth_encoded[2:0];
+    wire [2:0] ctrl1 = booth_encoded[5:3];
+    wire [2:0] ctrl2 = booth_encoded[8:6];
+    wire [2:0] ctrl3 = booth_encoded[11:9];
+
+    wire signed [8:0] pp0, pp1, pp2, pp3;
+    wire signed [16:0] sum0, sum1, sum2, sum3;
+    
+    // Instantiate partial product generators
+    generate_pprow p0 (.ctrl(ctrl0), .x(selected_act), .pp(pp0));
+    generate_pprow p1 (.ctrl(ctrl1), .x(selected_act), .pp(pp1));
+    generate_pprow p2 (.ctrl(ctrl2), .x(selected_act), .pp(pp2));
+    generate_pprow p3 (.ctrl(ctrl3), .x(selected_act), .pp(pp3));
+
+    // Pipeline stage 2: Shift and sign extension
+    reg signed [8:0] pp0_r, pp1_r, pp2_r, pp3_r;
+    always @(posedge clk) begin
+        if (reset) begin
+            pp0_r <= 9'b0;
+            pp1_r <= 9'b0;
+            pp2_r <= 9'b0;
+            pp3_r <= 9'b0;
+        end else begin
+            pp0_r <= pp0;
+            pp1_r <= pp1;
+            pp2_r <= pp2;
+            pp3_r <= pp3;
+        end
+    end
+
+    // Use DSP48E1 efficiently by packing operations
+    (* use_dsp48 = "yes" *)
+    always @(posedge clk) begin
+        if (reset) begin
+            full_result <= 17'b0;
+        end else begin
+            // This structure helps Vivado infer DSP slices efficiently
+            full_result <= $signed({{8{pp0_r[8]}}, pp0_r}) + 
+                          ($signed({{8{pp1_r[8]}}, pp1_r}) << 2) +
+                          ($signed({{8{pp2_r[8]}}, pp2_r}) << 4) +
+                          ($signed({{8{pp3_r[8]}}, pp3_r}) << 6);
+        end
+    end
+
+endmodule
+
+
+/*`timescale 1ns/1ps
 module mac_unit (
     input wire [11:0] booth_encoded,
     input wire [7:0] selected_act,
@@ -11,6 +69,7 @@ module mac_unit (
     wire [2:0] ctrl3 = booth_encoded[11:9];
 
     wire signed [8:0] pp0, pp1, pp2, pp3;
+    //(* use_dsp = "yes" *) wire signed [16:0] full_result [0:3];
 
     generate_pprow p0 (.ctrl(ctrl0), .x(selected_act), .pp(pp0));
     generate_pprow p1 (.ctrl(ctrl1), .x(selected_act), .pp(pp1));
@@ -25,3 +84,4 @@ module mac_unit (
     assign full_result = sum0 + sum1 + sum2 + sum3;
 
 endmodule
+*/

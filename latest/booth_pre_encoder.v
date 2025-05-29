@@ -1,4 +1,5 @@
 `timescale 1ns/1ps
+(* keep_hierarchy = "soft" *)
 module booth_pre_encoder (
     input wire clk,
     input wire reset,

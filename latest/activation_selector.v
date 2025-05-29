@@ -1,4 +1,5 @@
 `timescale 1ns/1ps
+(* keep_hierarchy = "soft" *)
 module activation_selector (
     input wire clk,
     input wire reset,

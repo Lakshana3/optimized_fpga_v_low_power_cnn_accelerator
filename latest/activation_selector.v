@@ -1,4 +1,121 @@
 `timescale 1ns/1ps
+
+module activation_selector (
+    input wire clk,
+    input wire reset,
+    input wire [7:0] mask,          // Which activations are valid
+    input wire [63:0] activations,  // 8 × 8-bit activations
+    output reg [31:0] selected_act, // 4 × 8b // 4 selected activations
+    output reg done                 // Indicates valid output
+);
+
+    // Population count with proper width
+    // Count how many activations are valid (sparsity check)
+    wire [3:0] count = mask[0] + mask[1] + mask[2] + mask[3] + 
+                       mask[4] + mask[5] + mask[6] + mask[7];
+    
+    // Two-cycle mode for <50% sparsity
+    wire sparsity_ge_50 = (count <= 4); // If sparsity is ≥50%, use 1 cycle
+    reg cycle_count;                    // Tracks first/second cycle
+    reg [7:0] remaining_mask;           // Remaining activations for next cycle
+    
+    // Priority encoder to get the next 1 in the mask
+    //checks LSB-first (bit 0 highest priority)
+    function [2:0] get_next_index;
+        input [7:0] active_mask;
+        begin
+            casez (active_mask)
+                8'b???????1: get_next_index = 3'd0;
+                8'b??????10: get_next_index = 3'd1;
+                8'b?????100: get_next_index = 3'd2;
+                8'b????1000: get_next_index = 3'd3;
+                8'b???10000: get_next_index = 3'd4;
+                8'b??100000: get_next_index = 3'd5;
+                8'b?1000000: get_next_index = 3'd6;
+                8'b10000000: get_next_index = 3'd7;
+                default:     get_next_index = 3'd0;
+            endcase
+        end
+    endfunction
+    /*// MSB-first indexing (bit 7 → highest activation) // scans MSB-first
+    function [2:0] get_next_index;
+        input [7:0] active_mask;
+        begin
+            casez (active_mask)
+                8'b1???????: get_next_index = 3'd7;
+                8'b01??????: get_next_index = 3'd6;
+                8'b001?????: get_next_index = 3'd5;
+                8'b0001????: get_next_index = 3'd4;
+                8'b00001???: get_next_index = 3'd3;
+                8'b000001??: get_next_index = 3'd2;
+                8'b0000001?: get_next_index = 3'd1;
+                8'b00000001: get_next_index = 3'd0;
+                default:     get_next_index = 3'd0;
+            endcase
+        end
+    endfunction*/
+    
+    // Current mask selection
+    wire [7:0] current_mask = (sparsity_ge_50 || !cycle_count) ? mask : remaining_mask;
+    
+    // Get top 4 valid activation indicesGet 4 indices in parallel
+    wire [2:0] sel0 = get_next_index(current_mask);
+    wire [2:0] sel1 = get_next_index(current_mask & ~(8'b1 << sel0));
+    wire [2:0] sel2 = get_next_index(current_mask & ~(8'b1 << sel0) & ~(8'b1 << sel1));
+    wire [2:0] sel3 = get_next_index(current_mask & ~(8'b1 << sel0) & ~(8'b1 << sel1) & ~(8'b1 << sel2));
+    
+    // Activation selection from indices
+    wire [7:0] act0 = activations[sel0*8 +: 8];
+    wire [7:0] act1 = activations[sel1*8 +: 8];
+    wire [7:0] act2 = activations[sel2*8 +: 8];
+    wire [7:0] act3 = activations[sel3*8 +: 8];
+    
+    // Pipeline stage
+    always @(posedge clk) begin
+        if (reset) begin
+            selected_act <= 32'b0;
+            done <= 1'b0;
+            cycle_count <= 1'b0;
+            remaining_mask <= 8'b0;
+        end else begin
+            if (sparsity_ge_50) begin
+                // Single-cycle mode // One cycle enough for sparse inputs
+                selected_act <= {current_mask[sel3] ? act3 : 8'b0,
+                                current_mask[sel2] ? act2 : 8'b0,
+                                current_mask[sel1] ? act1 : 8'b0,
+                                current_mask[sel0] ? act0 : 8'b0};
+                done <= 1'b1;
+                cycle_count <= 1'b0;
+            end else begin
+                // Two-cycle mode for dense input
+                if (!cycle_count) begin
+                    // First cycle
+                    selected_act <= {mask[sel3] ? act3 : 8'b0,
+                                    mask[sel2] ? act2 : 8'b0,
+                                    mask[sel1] ? act1 : 8'b0,
+                                    mask[sel0] ? act0 : 8'b0};
+                    remaining_mask <= mask & ~(8'b1 << sel0) & 
+                                     ~(8'b1 << sel1) & 
+                                     ~(8'b1 << sel2) & 
+                                     ~(8'b1 << sel3);
+                    done <= 1'b0;
+                    cycle_count <= 1'b1;
+                end else begin
+                    // Second cycle
+                    selected_act <= {remaining_mask[sel3] ? act3 : 8'b0,
+                                    remaining_mask[sel2] ? act2 : 8'b0,
+                                    remaining_mask[sel1] ? act1 : 8'b0,
+                                    remaining_mask[sel0] ? act0 : 8'b0};
+                    done <= 1'b1;
+                    cycle_count <= 1'b0;
+                end
+            end
+        end
+    end
+endmodule
+
+
+/*`timescale 1ns/1ps
 (* keep_hierarchy = "soft" *)
 module activation_selector (
     input wire clk,
@@ -93,4 +210,4 @@ module activation_selector (
             end
         end
     end
-endmodule
+endmodule*/

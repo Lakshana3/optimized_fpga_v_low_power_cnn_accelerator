@@ -1,20 +1,23 @@
 `timescale 1ns/1ps
-
+//   Top-level module for a sparse CNN accelerator. It instantiates 16 processing
+//   engines, each with 8 MAC units (blocks), supporting sparse weights and dense
+//   activations. Weights are encoded with Booth encoding before MAC computation.
 module sparse_cnn_accelerator_top (
-    input wire clk,
-    input wire reset,
-    input wire [639:0] weight_mask,  // 16 engines × (32b weight + 8b mask)
-    input wire [511:0] activations,  // 8 blocks × 64b activations
-    output wire [2303:0] results     // 16 engines × 8 blocks × 18b results
+    input wire clk,                     // System clock
+    input wire reset,                   // Synchronous reset
+    input wire [639:0] weight_mask,     // 16 engines × (32b weight + 8b mask) = 40b × 16 = 640b
+    input wire [511:0] activations,  // 8 blocks × 64b activations = 512b
+    output wire [2303:0] results     // 16 engines × 8 blocks × 18b results = 2304b
 );
 
     // Engine instances (16 total)
-    wire [17:0] block_results [0:15][0:7];  // [engine][block]
-    
+    // Internal results wires: 2D array [engine][block] of 18-bit results
+    wire [17:0] block_results [0:15][0:7]; 
+    // Generate 16 engines, each with 8 Block_MACs
     genvar eng, blk;
     generate
         for (eng = 0; eng < 16; eng = eng + 1) begin : engine_gen
-            // Extract weight and mask for this engine
+            // Extract weight (32b) and mask (8b) for current engine
             wire [31:0] engine_weight = weight_mask[eng*40 +: 32];
             wire [7:0] engine_mask = weight_mask[eng*40 + 32 +: 8];
             
@@ -32,7 +35,7 @@ module sparse_cnn_accelerator_top (
                 // Each block gets same mask and booth_encoded weight
                 // Each block gets its own 64b activation slice
                 wire [63:0] block_activations = activations[blk*64 +: 64];
-                
+                // Multiply-accumulate block with sparsity mask and Booth-encoded weight
                 block_mac_unit block_inst (
                     .clk(clk),
                     .reset(reset),
@@ -41,7 +44,7 @@ module sparse_cnn_accelerator_top (
                     .activations(block_activations),
                     .result(block_results[eng][blk])
                 );
-                
+                // Assign output to corresponding position in flattened results
                 // Connect to output
                 assign results[(eng*8 + blk)*18 +: 18] = block_results[eng][blk];
             end

@@ -1,4 +1,54 @@
 `timescale 1ns/1ps
+
+module mac_unit (
+    input wire clk,
+    input wire reset,
+    input wire [11:0] booth_encoded,  // 4 pprows × 3b // 4 Booth-encoded PProws (3b × 4)
+    input wire [7:0] selected_act,      // Activation
+    output reg [16:0] full_result     // Final MAC 17b result
+);
+
+    // Partial product generation (4 pprows)
+    wire [8:0] pp [0:3];  // Four 9b partial products
+    // Instantiate partial product generators
+    genvar i;
+    generate
+        for (i = 0; i < 4; i = i + 1) begin : pp_gen
+            generate_pprow pp_inst (
+                .ctrl(booth_encoded[i*3 +: 3]),
+                .x(selected_act),
+                .pp(pp[i])
+            );
+        end
+    endgenerate
+
+    // Pipeline registers TO PIPELINE partial products
+    reg signed [8:0] pp_reg [0:3];
+    integer j; 
+    always @(posedge clk) begin
+        if (reset) begin
+            for (j = 0; j < 4; j = j + 1)
+                pp_reg[j] <= 9'b0;
+        end else begin
+            for (j = 0; j < 4; j = j + 1)
+                pp_reg[j] <= pp[j];
+        end
+    end
+
+    // Weighted Accumulation with proper sign extension
+    always @(posedge clk) begin
+        if (reset) begin
+            full_result <= 17'b0;
+        end else begin
+            full_result <= $signed({{8{pp_reg[0][8]}}, pp_reg[0]}) +
+                         ($signed({{8{pp_reg[1][8]}}, pp_reg[1]}) << 2) +
+                         ($signed({{8{pp_reg[2][8]}}, pp_reg[2]}) << 4) +
+                         ($signed({{8{pp_reg[3][8]}}, pp_reg[3]}) << 6);
+        end
+    end
+endmodule
+
+/*`timescale 1ns/1ps
 (* keep_hierarchy = "soft" *)
 module mac_unit (
     input wire clk,                  // Added clock for pipelining
@@ -53,7 +103,7 @@ module mac_unit (
         end
     end
 
-endmodule
+endmodule*/
 
 
 /*`timescale 1ns/1ps

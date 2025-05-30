@@ -1,4 +1,66 @@
 `timescale 1ns/1ps
+
+module block_mac_unit (
+    input wire clk,
+    input wire reset,
+    input wire [7:0] mask,
+    input wire [47:0] booth_encoded,  // 4 MACs × 12b
+    input wire [63:0] activations,    // 8 × 8b activations
+    output wire [17:0] result         // 18b Accumulated result
+);
+
+    // Activation selector
+    wire [31:0] selected_act;
+    // Select 4 activations based on sparsity
+    activation_selector act_sel (
+        .clk(clk),
+        .reset(reset),
+        .mask(mask),
+        .activations(activations),
+        .selected_act(selected_act),
+        .done()
+    );
+
+    // MAC units (4 total)
+    wire [16:0] mac_results [0:3];  // 17b results
+    // Instantiate 4 MAC units, each operating on 1 weight + 1 activation
+    genvar i;
+    generate
+        for (i = 0; i < 4; i = i + 1) begin : mac_gen
+            mac_unit mac_inst (
+                .clk(clk),
+                .reset(reset),
+                .booth_encoded(booth_encoded[i*12 +: 12]),
+                .selected_act(selected_act[i*8 +: 8]),
+                .full_result(mac_results[i])
+            );
+        end
+    endgenerate
+
+    // Accumulation pipeline (3 stages) // Tree-style accumulation (3-stage pipeline)
+    reg signed [17:0] sum_stage0;  // MAC0 + MAC1
+    reg signed [17:0] sum_stage1;  // MAC2 + MAC3
+    reg signed [17:0] sum_final;   // Final sum
+    
+    always @(posedge clk) begin
+        if (reset) begin
+            sum_stage0 <= 18'b0;
+            sum_stage1 <= 18'b0;
+            sum_final <= 18'b0;
+        end else begin
+            // Stage 1: Pairwise additions
+            sum_stage0 <= $signed(mac_results[0]) + $signed(mac_results[1]);
+            sum_stage1 <= $signed(mac_results[2]) + $signed(mac_results[3]);
+            
+            // Stage 2: Final addition
+            sum_final <= $signed(sum_stage0) + $signed(sum_stage1);
+        end
+    end
+
+    assign result = sum_final;
+endmodule
+
+/*`timescale 1ns/1ps
 (* keep_hierarchy = "soft" *)
 module block_mac_unit (
     input wire clk,
@@ -86,7 +148,7 @@ module block_mac_unit (
 
     assign block_result = block_result_r;
 
-endmodule
+endmodule*/
 
 /*`timescale 1ns/1ps
 module block_mac_unit (

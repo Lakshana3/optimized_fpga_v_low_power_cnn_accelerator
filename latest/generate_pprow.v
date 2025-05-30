@@ -1,4 +1,24 @@
 `timescale 1ns/1ps
+
+module generate_pprow (
+    input wire [2:0] ctrl,   // Booth control: {zero, neg, ot}
+    input wire [7:0] x,      // 8b multiplicand // Input multiplicand (activation)
+    output wire [8:0] pp     // 9b signed partial product
+);
+
+    wire signed [8:0] multiplicand = {x[7], x};  // // Sign-extend 8b → 9b
+    wire cor = ctrl[1] & ~ctrl[0];              // Correction bit for -1/-2
+    
+    // Booth multiplexer
+    assign pp = (ctrl == 3'b100 || ctrl == 3'b110) ? 9'sd0 :      // 0
+                (ctrl == 3'b001) ? multiplicand :                  // +1X
+                (ctrl == 3'b000) ? (multiplicand << 1) :           // +2X
+                (ctrl == 3'b011) ? (-multiplicand + cor) :         // -1X
+                (ctrl == 3'b010) ? (-(multiplicand << 1) + cor) :  // -2X
+                9'sd0;
+endmodule
+
+/*`timescale 1ns/1ps
 (* keep_hierarchy = "soft" *)
 module generate_pprow (
     input wire [2:0] ctrl,   // {zero, neg, ot}
@@ -19,4 +39,4 @@ module generate_pprow (
 
     assign pp = pp_temp;
 
-endmodule
+endmodule*/

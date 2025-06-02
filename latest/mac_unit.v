@@ -7,6 +7,25 @@ module mac_unit (
     input wire [7:0] selected_act,      // Activation
     output reg [16:0] full_result     // Final MAC 17b result
 );
+    // Synchronized reset
+    (* async_reg = "true" *) reg reset_sync1, reset_sync2;
+    always @(posedge clk) begin
+        reset_sync1 <= reset;
+        reset_sync2 <= reset_sync1;
+    end
+    
+    // Input pipeline stage
+    reg [11:0] booth_encoded_reg;
+    reg [7:0] selected_act_reg;
+    always @(posedge clk) begin
+        if (reset_sync2) begin
+            booth_encoded_reg <= 12'b0;
+            selected_act_reg <= 8'b0;
+        end else begin
+            booth_encoded_reg <= booth_encoded;
+            selected_act_reg <= selected_act;
+        end
+    end
 
     // Partial product generation (4 pprows)
     wire [8:0] pp [0:3];  // Four 9b partial products
@@ -15,35 +34,62 @@ module mac_unit (
     generate
         for (i = 0; i < 4; i = i + 1) begin : pp_gen
             generate_pprow pp_inst (
-                .ctrl(booth_encoded[i*3 +: 3]),
-                .x(selected_act),
+                .ctrl(booth_encoded_reg[i*3 +: 3]),
+                .x(selected_act_reg),
                 .pp(pp[i])
             );
         end
     endgenerate
 
     // Pipeline registers TO PIPELINE partial products
-    reg signed [8:0] pp_reg [0:3];
-    integer j; 
+    // Two pipeline stages for partial products
+    reg signed [8:0] pp_stage1 [0:3];
+    reg signed [8:0] pp_stage2 [0:3];
+    integer j;
     always @(posedge clk) begin
-        if (reset) begin
-            for (j = 0; j < 4; j = j + 1)
-                pp_reg[j] <= 9'b0;
+        if (reset_sync2) begin
+            for (j = 0; j < 4; j = j + 1) begin
+                pp_stage1[j] <= 9'b0;
+                pp_stage2[j] <= 9'b0;
+            end
         end else begin
-            for (j = 0; j < 4; j = j + 1)
-                pp_reg[j] <= pp[j];
+            for (j = 0; j < 4; j = j + 1) begin
+                pp_stage1[j] <= pp[j];
+                pp_stage2[j] <= pp_stage1[j];
+            end
         end
     end
-
+    
+    // Sign extension wires
+    wire signed [18:0] pp0_ext = {{10{pp_stage2[0][8]}}, pp_stage2[0]};
+    wire signed [18:0] pp1_ext = {{10{pp_stage2[1][8]}}, pp_stage2[1]};
+    wire signed [18:0] pp2_ext = {{10{pp_stage2[2][8]}}, pp_stage2[2]};
+    wire signed [18:0] pp3_ext = {{10{pp_stage2[3][8]}}, pp_stage2[3]};
+    
     // Weighted Accumulation with proper sign extension
+    // Accumulation with extended precision
+    reg signed [18:0] accum_stage1;  // Extended to 19 bits
+    reg signed [18:0] accum_stage2;
+    reg signed [18:0] accum_final;
+    
     always @(posedge clk) begin
-        if (reset) begin
+        if (reset_sync2) begin
+            accum_stage1 <= 19'b0;
+            accum_stage2 <= 19'b0;
+            accum_final <= 19'b0;
             full_result <= 17'b0;
         end else begin
-            full_result <= $signed({{8{pp_reg[0][8]}}, pp_reg[0]}) +
-                         ($signed({{8{pp_reg[1][8]}}, pp_reg[1]}) << 2) +
-                         ($signed({{8{pp_reg[2][8]}}, pp_reg[2]}) << 4) +
-                         ($signed({{8{pp_reg[3][8]}}, pp_reg[3]}) << 6);
+            // Stage 1: First two PPs
+            accum_stage1 <= pp0_ext + (pp1_ext << 2);
+    
+            // Stage 2: Add last two PPs
+            accum_stage2 <= (pp2_ext << 4) + (pp3_ext << 6);
+            
+            // Final combination
+            accum_final <= accum_stage1 + accum_stage2;
+            
+            // Output with proper truncation
+            full_result <= accum_final[16:0];
         end
     end
 endmodule

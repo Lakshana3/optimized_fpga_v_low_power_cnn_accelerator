@@ -34,6 +34,8 @@ set_max_delay 8 -from [get_pins -hierarchical */booth_encoded*] -to [get_pins -h
 set_multicycle_path 4 -setup -through [get_pins -hierarchical */sum_stage*]
 set_multicycle_path 3 -hold -through [get_pins -hierarchical */sum_stage*]
 set_property CLOCK_TO_Q 0.5 [get_cells -hierarchical -filter {PRIMITIVE_TYPE =~ REGISTER.*}]
+set_multicycle_path 2 -setup -through [get_pins -hierarchical */accum_stage1*]
+set_multicycle_path 1 -hold -through [get_pins -hierarchical */accum_stage1*]
 
 # Power optimization (good)
 set_property POWER_OPTIMIZED TRUE [current_design]

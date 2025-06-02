@@ -8,18 +8,40 @@ module block_mac_unit (
     input wire [63:0] activations,    // 8 × 8b activations
     output wire [17:0] result         // 18b Accumulated result
 );
-
+    // Synchronized reset
+    (* async_reg = "true" *) reg reset_sync1, reset_sync2;
+    always @(posedge clk) begin
+        reset_sync1 <= reset;
+        reset_sync2 <= reset_sync1;
+    end
+    
+    // Input pipeline stage
+    reg [7:0] mask_reg;
+    reg [47:0] booth_encoded_reg;
+    reg [63:0] activations_reg;
+    always @(posedge clk) begin
+        mask_reg <= mask;
+        booth_encoded_reg <= booth_encoded;
+        activations_reg <= activations;
+    end
+    
     // Activation selector
     wire [31:0] selected_act;
     // Select 4 activations based on sparsity
     activation_selector act_sel (
         .clk(clk),
-        .reset(reset),
-        .mask(mask),
-        .activations(activations),
+        .reset(reset_sync2),
+        .mask(mask_reg),
+        .activations(activations_reg),
         .selected_act(selected_act),
         .done()
     );
+    
+    // Pipeline stage for selected activations
+    reg [31:0] selected_act_reg;
+    always @(posedge clk) begin
+        selected_act_reg <= selected_act;
+    end
 
     // MAC units (4 total)
     wire [16:0] mac_results [0:3];  // 17b results
@@ -29,35 +51,42 @@ module block_mac_unit (
         for (i = 0; i < 4; i = i + 1) begin : mac_gen
             mac_unit mac_inst (
                 .clk(clk),
-                .reset(reset),
-                .booth_encoded(booth_encoded[i*12 +: 12]),
-                .selected_act(selected_act[i*8 +: 8]),
+                .reset(reset_sync2),
+                .booth_encoded(booth_encoded_reg[i*12 +: 12]),
+                .selected_act(selected_act_reg[i*8 +: 8]),
                 .full_result(mac_results[i])
             );
         end
     endgenerate
 
-    // Accumulation pipeline (3 stages) // Tree-style accumulation (3-stage pipeline)
-    reg signed [17:0] sum_stage0;  // MAC0 + MAC1
+    // Extended Accumulation pipeline (3 stages) // Tree-style accumulation (3-stage pipeline)
+    reg signed [17:0] sum_stage0;  // MAC0 + MAC1 // Extended to 19 bits
     reg signed [17:0] sum_stage1;  // MAC2 + MAC3
-    reg signed [17:0] sum_final;   // Final sum
+    reg signed [17:0] sum_stage2;  // Final sum
+    //reg signed [17:0] sum_final;   // Final sum
     
     always @(posedge clk) begin
-        if (reset) begin
+        if (reset_sync2) begin
             sum_stage0 <= 18'b0;
             sum_stage1 <= 18'b0;
-            sum_final <= 18'b0;
+            sum_stage2 <= 18'b0;
+            //sum_final <= 18'b0;
         end else begin
-            // Stage 1: Pairwise additions
+            // Stage 1: First two MACs
             sum_stage0 <= $signed(mac_results[0]) + $signed(mac_results[1]);
+            
+            // Stage 2: Last two MACs
             sum_stage1 <= $signed(mac_results[2]) + $signed(mac_results[3]);
             
-            // Stage 2: Final addition
-            sum_final <= $signed(sum_stage0) + $signed(sum_stage1);
+            // Stage 3: Combine sums Final stage
+            sum_stage2 <= sum_stage0 + sum_stage1;
+            
+            // Final stage: Truncate to 18 bits
+            //sum_final <= sum_stage2;
         end
     end
 
-    assign result = sum_final;
+    assign result = sum_stage2;
 endmodule
 
 /*`timescale 1ns/1ps

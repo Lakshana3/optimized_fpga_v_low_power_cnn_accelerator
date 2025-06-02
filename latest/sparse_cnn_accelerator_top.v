@@ -6,47 +6,86 @@ module sparse_cnn_accelerator_top (
     input wire clk,                     // System clock
     input wire reset,                   // Synchronous reset
     input wire [639:0] weight_mask,     // 16 engines × (32b weight + 8b mask) = 40b × 16 = 640b
-    input wire [511:0] activations,  // 8 blocks × 64b activations = 512b
-    output wire [2303:0] results     // 16 engines × 8 blocks × 18b results = 2304b
+    input wire [511:0] activations,     // 8 blocks × 64b activations = 512b
+    output wire [2303:0] results        // 16 engines × 8 blocks × 18b results = 2304b
 );
+
+    // Synchronized reset
+    (* async_reg = "true" *) reg reset_sync1, reset_sync2;
+    always @(posedge clk) begin
+        reset_sync1 <= reset;
+        reset_sync2 <= reset_sync1;
+    end
+    
+    // Input pipeline stage
+    reg [639:0] weight_mask_reg;
+    reg [511:0] activations_reg;
+    always @(posedge clk) begin
+        if (reset_sync2) begin
+            weight_mask_reg <= 640'b0;
+            activations_reg <= 512'b0;
+        end else begin
+            weight_mask_reg <= weight_mask;
+            activations_reg <= activations;
+        end
+    end
 
     // Engine instances (16 total)
     // Internal results wires: 2D array [engine][block] of 18-bit results
     wire [17:0] block_results [0:15][0:7]; 
+    
     // Generate 16 engines, each with 8 Block_MACs
     genvar eng, blk;
     generate
         for (eng = 0; eng < 16; eng = eng + 1) begin : engine_gen
             // Extract weight (32b) and mask (8b) for current engine
-            wire [31:0] engine_weight = weight_mask[eng*40 +: 32];
-            wire [7:0] engine_mask = weight_mask[eng*40 + 32 +: 8];
+            wire [31:0] engine_weight = weight_mask_reg[eng*40 +: 32];
+            wire [7:0] engine_mask = weight_mask_reg[eng*40 + 32 +: 8];
             
             // Booth pre-encoder for this engine
             wire [47:0] booth_encoded;
             booth_pre_encoder encoder_inst (
                 .clk(clk),
-                .reset(reset),
+                .reset(reset_sync2),
                 .weight(engine_weight),
                 .booth_encoded(booth_encoded)
             );
+            
+            // Registered booth encoded output
+            reg [47:0] booth_encoded_reg;
+            always @(posedge clk) begin
+                if (reset_sync2)
+                    booth_encoded_reg <= 48'b0;
+                else
+                    booth_encoded_reg <= booth_encoded;
+            end
             
             // Generate 8 blocks per engine
             for (blk = 0; blk < 8; blk = blk + 1) begin : block_gen
                 // Each block gets same mask and booth_encoded weight
                 // Each block gets its own 64b activation slice
-                wire [63:0] block_activations = activations[blk*64 +: 64];
+                wire [63:0] block_activations = activations_reg[blk*64 +: 64];
+                // Output register
+                reg [17:0] result_reg;
                 // Multiply-accumulate block with sparsity mask and Booth-encoded weight
                 block_mac_unit block_inst (
                     .clk(clk),
-                    .reset(reset),
+                    .reset(reset_sync2),
                     .mask(engine_mask),
-                    .booth_encoded(booth_encoded),
+                    .booth_encoded(booth_encoded_reg),
                     .activations(block_activations),
                     .result(block_results[eng][blk])
                 );
                 // Assign output to corresponding position in flattened results
                 // Connect to output
-                assign results[(eng*8 + blk)*18 +: 18] = block_results[eng][blk];
+                // Output pipeline stage
+                always @(posedge clk) begin
+                    if (reset_sync2)
+                        result_reg <= 18'b0;
+                    else
+                        result_reg <= block_results[eng][blk];
+                end
+                assign results[(eng*8 + blk)*18 +: 18] = result_reg;
             end
         end
     endgenerate

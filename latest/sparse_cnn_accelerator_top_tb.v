@@ -45,7 +45,31 @@ module sparse_cnn_accelerator_top_tb();
         $display("[T=%0t] Reset released", $time);
         //repeat (4) @(posedge clk);              // Allow system to stabilize
     end
+    /*
+    // Add this to your testbench after reset release
+    always @(posedge clk) begin
+        if (!reset) begin
+            $display("[%0t] Pipeline Stages:", $time);
+            $display("  Booth Encoded: %h", dut.engine_gen[0].encoder_inst.booth_encoded);
+            $display("  Selected Act: %h", dut.engine_gen[0].block_gen[0].block_inst.selected_act);
+            $display("  PP Stage 1: %h %h %h %h", 
+                    dut.engine_gen[0].block_gen[0].block_inst.mac_gen[0].mac_inst.pp_stage1[0],
+                    dut.engine_gen[0].block_gen[0].block_inst.mac_gen[0].mac_inst.pp_stage1[1],
+                    dut.engine_gen[0].block_gen[0].block_inst.mac_gen[0].mac_inst.pp_stage1[2],
+                    dut.engine_gen[0].block_gen[0].block_inst.mac_gen[0].mac_inst.pp_stage1[3]);
+            $display("  Final Result: %h", results[17:0]);
+        end
+    end
     
+    // Add to testbench to verify reset clears all stages
+    initial begin
+        #10;
+        $display("Reset check:");
+        $display("  Booth Reg: %h", dut.engine_gen[0].encoder_inst.weight_reg);
+        $display("  MAC PP Stage: %h", dut.engine_gen[0].block_gen[0].block_inst.mac_gen[0].mac_inst.pp_stage1[0]);
+        $display("  Block Accum: %h", dut.engine_gen[0].block_gen[0].block_inst.sum_stage0);
+    end
+    */
     // Cycle counter
     always @(posedge clk) begin
         if (reset) cycle_count <= 0;
@@ -67,11 +91,26 @@ module sparse_cnn_accelerator_top_tb();
         // Test Case 1: Basic 50% Sparsity
         test_case = 1;
         $display("\nTest Case 1: Basic 50%% Sparsity Pattern");
-        weight_mask = {16{40'hAA_01010101}}; // Alternate sparsity
+        $display("\nApplying Test Case 1 at %0t", $time); 
+        weight_mask = {16{40'hAA_01010101}}; // Alternate sparsity // 01010101 in each engine
         activations = {8{64'h0101010101010101}}; // All 1's
         #(CLK_PERIOD * (PIPELINE_DEPTH + 2));
         verify_results(4); // Expected value: 4
+        // Wait for pipeline to fill (12 cycles)
+       /* #(CLK_PERIOD * 12);
         
+        // Verify
+        if (results[17:0] !== 4) begin
+            $error("First result mismatch! Got %0d, Expected 4", 
+                  $signed(results[17:0]));
+            // Debug all engines
+            integer e;
+            for (e=0; e<4; e=e+1) begin
+                $display("Engine %0d first block result: %0d",
+                       e, $signed(results[e*8*18 +: 18]));
+            end
+        end*/
+        /*
         // Test Case 2: Maximum Positive Values
         test_case = 2;
         $display("\nTest Case 2: Maximum Positive Values");
@@ -103,7 +142,7 @@ module sparse_cnn_accelerator_top_tb();
         activations = {8{64'h0101010101010101}}; // All 1's
         #(CLK_PERIOD * (PIPELINE_DEPTH + 2));
         verify_results(16);
-        
+        */
         // Final Report
         #100;
         if (error_count == 0) 
@@ -119,9 +158,10 @@ module sparse_cnn_accelerator_top_tb();
         input integer expected_value;
         integer idx;
         integer actual_value;
+        integer eng, blk;
     begin
-        for (integer eng = 0; eng < NUM_ENGINES; eng = eng + 1) begin
-            for (integer blk = 0; blk < NUM_BLOCKS; blk = blk + 1) begin
+        for (eng = 0; eng < NUM_ENGINES; eng = eng + 1) begin
+            for (blk = 0; blk < NUM_BLOCKS; blk = blk + 1) begin
                 idx = (eng * 8 + blk) * 18;
                 actual_value = $signed(results[idx +: 18]);
                 

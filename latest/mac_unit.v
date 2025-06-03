@@ -47,6 +47,9 @@ module mac_unit (
     reg signed [8:0] pp_stage2 [0:3];
     integer j;
     always @(posedge clk) begin
+        $display("PP Values: %d %d %d %d",  // Verify partial product generation
+            $signed(pp[0]), $signed(pp[1]), 
+            $signed(pp[2]), $signed(pp[3]));
         if (reset_sync2) begin
             for (j = 0; j < 4; j = j + 1) begin
                 pp_stage1[j] <= 9'b0;

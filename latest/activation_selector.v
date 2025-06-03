@@ -100,6 +100,8 @@ module activation_selector (
         end else begin
             // Main logic remains the same
             if (sparsity_ge_50) begin
+                // Debug output
+                $display("Mask: %b, Selected Act: %h", current_mask, {act3, act2, act1, act0});
                 // Single-cycle mode // One cycle enough for sparse inputs
                 selected_act_reg <= {current_mask[sel3] ? act3 : 8'b0,
                                    current_mask[sel2] ? act2 : 8'b0,

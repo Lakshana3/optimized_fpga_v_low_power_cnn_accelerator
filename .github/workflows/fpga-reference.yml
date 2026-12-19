@@ -1,0 +1,20 @@
+name: FPGA reference RTL regression
+on:
+  push:
+    paths: ['corrected/**', '.github/workflows/fpga-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rtl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Check legacy port packing and full-array results
+        run: |
+          iverilog -g2012 -s tb_fpga -o /tmp/fpga corrected/core.v corrected/fpga_wrapper.v corrected/tb_fpga.sv
+          vvp /tmp/fpga

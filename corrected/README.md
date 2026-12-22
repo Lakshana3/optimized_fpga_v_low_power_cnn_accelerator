@@ -1,6 +1,6 @@
 # Correctness-first FPGA reference revision
 
-Original Vivado coursework and latest/ are preserved unchanged. This is an AI-assisted post-course reference implementation using the corrected ASIC arithmetic and streaming pipeline, adapted to the FPGA legacy input ordering (mask bits 39:32, weight bits 31:0). All engines accept input each clock; output valid is implicit after seven cycles (no valid port in the historical interface). Reset is asynchronously asserted. Eight active activation bytes reuse four signed weight bytes in ascending mask order; 19-bit accumulator wraps to the legacy 18-bit output width.
+Original Vivado coursework and latest/ are preserved unchanged. The December 2026 reference implementation uses the corrected ASIC arithmetic and streaming pipeline, adapted to the FPGA legacy input ordering (mask bits 39:32, weight bits 31:0). All engines accept input each clock; output valid is implicit after seven cycles (no valid port in the historical interface). Reset is asynchronously asserted. Eight active activation bytes reuse four signed weight bytes in ascending mask order; 19-bit accumulator wraps to the legacy 18-bit output width.
 
 ```sh
 iverilog -g2012 -s tb_fpga -o /tmp/fpga corrected/core.v corrected/fpga_wrapper.v corrected/tb_fpga.sv

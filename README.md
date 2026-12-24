@@ -38,7 +38,12 @@ The clock period represents the design constraint specified in the original [XDC
 | [older_ver/](older_ver/) | Earlier design iterations and Vivado source-directory layouts |
 | [corrected/](corrected/) | December 2026 RTL reference revision and verification |
 
-The original project review presentations, reference papers and research manuscript are also retained.
+The original supporting files are organized by purpose:
+
+- [Research manuscript](docs/manuscript/) — original co-authored manuscript.
+- [Project review presentations](docs/project_reviews/) — first, second and final reviews.
+- [Reference papers](references/) — original literature collection.
+- [Archive](archive/) — administrative documents, unclassified files, presentation template and images.
 
 ## Further RTL verification — December 2026
 

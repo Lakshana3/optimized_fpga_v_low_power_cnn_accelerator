@@ -16,14 +16,7 @@ The project explores the trade-offs between computational efficiency, hardware u
 
 ## Functional verification
 
-The original [Verilog testbench](latest/sparse_cnn_accelerator_top_tb.v) includes:
-
-- Reset and initialization.
-- 50% sparsity pattern.
-- Maximum positive signed values.
-- Minimum negative signed values.
-- Fully sparse inputs.
-- Fully dense inputs.
+The original [Verilog testbench](latest/sparse_cnn_accelerator_top_tb.v) contains reset and initialization checks and an active 50% sparsity test across all 128 blocks. It also retains commented-out stimulus for maximum positive and minimum negative values, fully sparse inputs and fully dense inputs. Those additional cases are not executed by its current active test sequence.
 
 ## FPGA implementation
 
@@ -42,7 +35,7 @@ The clock period represents the design constraint specified in the original [XDC
 | Directory | Contents |
 |---|---|
 | [latest/](latest/) | Latest original RTL, testbench and timing constraints |
-| [older_ver/](older_ver/) | Earlier design iterations and Vivado project files |
+| [older_ver/](older_ver/) | Earlier design iterations and Vivado source-directory layouts |
 | [corrected/](corrected/) | December 2026 RTL reference revision and verification |
 
 The original project review presentations, reference papers and research manuscript are also retained.

@@ -1,0 +1,44 @@
+name: FPGA shared RTL verification
+on:
+  push:
+    branches:
+      - fix/fpga-hardware-sharing
+    paths:
+      - 'fpga_revision/**'
+      - '.github/workflows/fpga-shared-rtl.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install simulator
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Exhaustive signed Booth arithmetic
+        run: |
+          iverilog -g2012 -s tb_booth_exhaustive -o /tmp/booth corrected/core.v fpga_revision/tb_shared.sv
+          vvp /tmp/booth
+      - name: Full array functional and reference regression
+        run: |
+          iverilog -g2012 -s tb_shared -o /tmp/shared corrected/core.v corrected/fpga_wrapper.v fpga_revision/shared_core.sv fpga_revision/tb_shared.sv
+          vvp /tmp/shared
+  structure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Yosys
+        run: sudo apt-get update && sudo apt-get install -y yosys
+      - name: Check default hierarchy and exact lane counts
+        run: |
+          yosys -Q -p 'read_verilog -sv corrected/core.v fpga_revision/shared_core.sv; hierarchy -check -top fpga_shared_top; select -assert-count 512 t:booth_mul8; select -assert-count 64 t:booth_encode8; proc; check -assert; stat'
+          echo "SHARED HIERARCHY PASS: 512 Booth multipliers, 64 weight encoders"
+          yosys -Q -p 'read_verilog -sv corrected/core.v corrected/fpga_wrapper.v; hierarchy -check -top sparse_cnn_accelerator_top; select -assert-count 1024 t:booth_mul8; select -assert-count 64 t:booth_encode8; stat'
+          echo "REFERENCE HIERARCHY PASS: 1024 Booth multipliers, 64 weight encoders"
+      - name: Generic synthesis of one engine and block
+        run: |
+          yosys -Q -p 'read_verilog -sv corrected/core.v fpga_revision/shared_core.sv; hierarchy -check -top fpga_shared_top -chparam ENGINES 1 -chparam BLOCKS 1; synth -top fpga_shared_top; check -assert; stat'
+          echo "REDUCED SYNTHESIS PASS: 1 engine x 1 block"

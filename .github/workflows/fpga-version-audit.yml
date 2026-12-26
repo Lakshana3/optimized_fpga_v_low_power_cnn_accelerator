@@ -1,0 +1,99 @@
+name: FPGA historical RTL audit
+on:
+  push:
+    branches: ["verify/fpga-versions"]
+    paths: [".github/workflows/fpga-version-audit.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Compare historical source sets and independent reference vectors
+        run: |
+          python3 -u - <<'PY'
+          import pathlib, subprocess, re, tempfile, os, json
+          P=pathlib.Path
+          root=P.cwd()
+          tmp=P(tempfile.mkdtemp(prefix="fpga-audit-"))
+          tb=tmp/"tb_cross_version.sv"
+          tb.write_text("`timescale 1ns/1ps\nmodule tb_cross_version;\nreg clk=0, reset=1;\nreg [639:0] weight_mask=0;\nreg [511:0] activations=0;\nwire [2303:0] results;\nsparse_cnn_accelerator_top dut(.clk(clk), .reset(reset), .weight_mask(weight_mask), .activations(activations), .results(results));\nalways #5 clk=~clk;\nfunction automatic [17:0] golden(input [39:0] wm,input [63:0] a);\ninteger i,rank,total; reg signed [7:0] w,v;\nbegin total=0;rank=0;\nfor(i=0;i<8;i=i+1) if(wm[32+i]) begin\nw=wm[8*(rank%4)+:8];v=a[8*i+:8]; total=total+w*v;rank=rank+1;end\ngolden=total[17:0];end endfunction\ninteger e,b,i,c,checks=0,errors=0,case_errors;\nreg [7:0] mask; reg [31:0] weights;reg [63:0] data;\nreg [17:0] want,got;\ninitial begin\nrepeat(16) @(negedge clk); reset=0;\nfor(c=0;c<9;c=c+1) begin\ncase(c)\n0:begin mask=8'h00;weights=32'h01020304;data=64'h0807060504030201;end\n1:begin mask=8'h01;weights=32'h01010101;data=64'h0101010101010101;end\n2:begin mask=8'hAA;weights=32'h01010101;data=64'h0101010101010101;end\n3:begin mask=8'h0F;weights=32'h01020304;data=64'h0807060504030201;end\n4:begin mask=8'hFF;weights=32'h01010101;data=64'h0101010101010101;end\n5:begin mask=8'h1F;weights=32'h0202FEFE;data=64'h0102030405060708;end\n6:begin mask=8'hFF;weights=32'h80808080;data=64'h8080808080808080;end\n7:begin mask=8'h55;weights=32'hFF017F80;data=64'h807F01FF0203FDFE;end\n8:begin mask=8'h81;weights=32'h02020202;data=64'h0807060504030201;end\nendcase\nfor(e=0;e<16;e=e+1) weight_mask[e*40+:40]={mask,weights};\nfor(b=0;b<8;b=b+1) activations[b*64+:64]=data;\nrepeat(48) @(negedge clk);case_errors=0;\nrepeat(4) begin\nfor(e=0;e<16;e=e+1) for(b=0;b<8;b=b+1) begin\nwant=golden(weight_mask[e*40+:40],activations[b*64+:64]);got=results[(e*8+b)*18+:18];checks=checks+1;\nif(got!==want) begin case_errors=case_errors+1;errors=errors+1;\nif(case_errors==1) $display(\"AUDIT EXAMPLE case=%0d mask=%h got=%h expected=%h\",c,mask,got,want);end end\n@(negedge clk);\nend\n$display(\"AUDIT CASE %0d mask=%h mismatches=%0d/512\",c,mask,case_errors);\nend\n$display(\"AUDIT SUMMARY checks=%0d mismatches=%0d\",checks,errors);\nif(errors) $fatal(1,\"AUDIT FAIL\"); else $display(\"AUDIT PASS\");\n$finish;end\ninitial begin #20000;$fatal(1,\"AUDIT timeout\");end\nendmodule\n")
+          early=P("older_ver/project_1/sources_1/new")
+          lp=P("older_ver/LP_Sparse_CNN_Accelerator/sources_1/new")
+          lsim=P("older_ver/LP_Sparse_CNN_Accelerator/sim_1/new")
+          latest=P("latest")
+          core=["activation_selector.v","block_mac_unit.v","booth_pre_encoder.v","generate_pprow.v","mac_unit.v","sparse_cnn_accelerator_top.v"]
+          earlyset=[early/f for f in core]
+          lpset=[lp/f for f in core]
+          lpalt=[lp/("booth_pprow_generator.v" if f=="generate_pprow.v" else f) for f in core]
+          latestset=[latest/f for f in core]
+          corr=[P("corrected/core.v"),P("corrected/fpga_wrapper.v")]
+          struct=[lp/f for f in ["SharedPreEncoder.v","LowCostDecoder.v","OptimizedPProw.v","AdderTree.v","BoothMultiplierWithAdderTree.v","nonBlockingPipelinedMultiplier.v","SparseCNNAccelerator.v"]]
+          results=[]
+          def run(label, files, top, sim=True):
+              print("\n=== "+label+" ===",flush=True)
+              dest=tmp/(str(len(results))+".out")
+              cmd=["iverilog","-g2012","-I",str(lp),"-s",top,"-o",str(dest)]+[str(f) for f in files]
+              try:
+                  c=subprocess.run(cmd,capture_output=True,text=True,timeout=90)
+              except subprocess.TimeoutExpired:
+                  results.append([label,"COMPILE TIMEOUT"]); print("RESULT COMPILE TIMEOUT",flush=True);return
+              if c.returncode:
+                  print("\n".join(c.stderr.splitlines()[:12]),flush=True);results.append([label,"COMPILE FAIL"]);print("RESULT COMPILE FAIL",flush=True);return
+              warn=[l for l in c.stderr.splitlines() if "warning" in l.lower()]
+              if warn: print("Compile warnings: %d; %s"%(len(warn),warn[0]),flush=True)
+              if not sim:
+                  results.append([label,"ELABORATED"]);print("RESULT ELABORATED",flush=True);return
+              logfile=tmp/(dest.stem+".log")
+              try:
+                  with logfile.open("w") as f:
+                      r=subprocess.run(["vvp",str(dest)],cwd=tmp,stdout=f,stderr=subprocess.STDOUT,timeout=40)
+              except subprocess.TimeoutExpired:
+                  results.append([label,"SIM TIMEOUT"]);print("RESULT SIM TIMEOUT",flush=True);return
+              fail=[]; audits=[]; passed=[]; tot=0
+              for line in logfile.open(errors="replace"):
+                  if line.startswith("AUDIT "): audits.append(line.strip())
+                  if re.search(r"\b(?:ERROR|FATAL|FAIL(?:ED)?)\b|mismatch",line,re.I) and not (line.startswith("AUDIT CASE") or line.startswith("AUDIT SUMMARY") or line.startswith("AUDIT EXAMPLE")):
+                      tot+=1
+                      if len(fail)<4: fail.append(line.strip())
+                  if re.search(r"\bPASS(?:ED)?\b",line,re.I) and len(passed)<3: passed.append(line.strip())
+              for x in audits+fail+passed: print(x[:450],flush=True)
+              state="SIM FAIL" if r.returncode or tot else ("PASS (reported checks)" if passed else "COMPLETED (no explicit pass)")
+              results.append([label,state]);print("RESULT "+state+"; exit="+str(r.returncode)+"; error markers="+str(tot),flush=True)
+          cases=[
+          ("older project_1 native bench",earlyset+[P("older_ver/project_1/sim_1/new/tb_sparse_cnn_accelerator_top.v")],"tb_sparse_cnn_accelerator_top",True),
+          ("older project_1 independent array",earlyset+[tb],"tb_cross_version",True),
+          ("older LP native bench using generate_pprow",lpset+[lsim/"tb_sparse_cnn_accelerator_top.v"],"tb_sparse_cnn_accelerator_top",True),
+          ("older LP native bench using alternative pprow",lpalt+[lsim/"tb_sparse_cnn_accelerator_top.v"],"tb_sparse_cnn_accelerator_top",True),
+          ("older LP independent array alternative pprow",lpalt+[tb],"tb_cross_version",True),
+          ("older LP selector bench",[lp/"activation_selector.v",lp/"activation_selector_tb.v"],"activation_selector_tb",True),
+          ("older LP Booth encoder bench",[lp/"booth_pre_encoder.v",lp/"tb_booth_pre_encoder.v"],"tb_booth_pre_encoder",True),
+          ("older LP MAC bench",lpalt+[lp/"mac_units_tb.v",lp/"adder_tree.v"],"mac_units_tb",True),
+          ("older LP buffered top",lpalt+[lp/"sparse_cnnaccelerator.v",lp/"tb_sparse_cnnaccelerator.v"],"tb_sparse_cnnaccelerator",True),
+          ("older LP FSM top",lpalt+[lp/"Sparse_CNN_Accelerator.v",lp/"tb_sparse_cnn.v"],"tb_Sparse_CNN_Accelerator",True),
+          ("older LP struct-array top",struct+[lp/"activation_selector.v",lsim/"tb_sparse_cnn.v"],"tb_sparse_cnn",True),
+          ("older LP struct-array multiplier",struct,"BoothMultiplierWithAdderTree",False),
+          ("older LP nonblocking multiplier",struct,"nonBlockingPipelinedMultiplier",False),
+          ("older LP advanced sparsity experiment",lpalt+[lp/"adv_sparsity.v"],"sparse_cnnaccelerator",False),
+          ("older LP combined experiment",[lp/"new.v",lp/"booth_pprow_generator.v"],"sparse_cnnaccelerator",False),
+          ("latest native bench",latestset+[latest/"sparse_cnn_accelerator_top_tb.v"],"sparse_cnn_accelerator_top_tb",True),
+          ("latest independent array",latestset+[tb],"tb_cross_version",True),
+          ("latest alternate cnn_mac_top",latestset+[latest/"cnn_mac_top.v"],"cnn_mac_top",False),
+          ("corrected native regression",corr+[P("corrected/tb_fpga.sv")],"tb_fpga",True),
+          ("corrected independent array",corr+[tb],"tb_cross_version",True),
+          ]
+          for label,files,top,sim in cases: run(label,files,top,sim)
+          print("\n=== FINAL AUDIT MATRIX ===")
+          for label,status in results: print(label+" | "+status)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("# FPGA historical RTL audit\n\n| Source set | Result |\n|---|---|\n")
+              for label,status in results: f.write("| "+label+" | "+status+" |\n")
+          
+          PY

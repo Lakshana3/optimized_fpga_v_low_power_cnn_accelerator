@@ -15,12 +15,13 @@ module booth_mul8_lut(input wire [11:0] encoded,
     wire [8:0] p1=row(encoded[5:3],activation);
     wire [8:0] p2=row(encoded[8:6],activation);
     wire [8:0] p3=row(encoded[11:9],activation);
-    // Constant shifts, with sign extension. Corrections occupy unused low bits
-    // in the following rows; the last correction is a separate one-hot term.
-    wire [15:0] r0={{7{p0[8]}},p0};
-    wire [15:0] r1={{5{p1[8]}},p1,1'b0,encoded[2]};
-    wire [15:0] r2={{3{p2[8]}},p2,1'b0,encoded[5],2'b0};
-    wire [15:0] r3={p3[8],p3,1'b0,encoded[8],4'b0};
+    // Sign-extension elimination: invert each leading sign and distribute
+    // the compensating constant 16'ha800 into otherwise unused row bits.
+    // Previous negative-digit corrections occupy unused low row bits.
+    wire [15:0] r0={5'b0,~p0[8],p0[8],p0};
+    wire [15:0] r1={4'b0,1'b1,~p1[8],p1[7:0],1'b0,encoded[2]};
+    wire [15:0] r2={2'b0,1'b1,~p2[8],p2[7:0],1'b0,encoded[5],2'b0};
+    wire [15:0] r3={1'b1,~p3[8],p3[7:0],1'b0,encoded[8],4'b0};
     wire [15:0] correction={9'b0,encoded[11],6'b0};
     // Explicit carry-save reduction, followed by one carry-propagating adder.
     wire [15:0] s0=r0^r1^r2;
@@ -86,38 +87,36 @@ module fpga_pipelined_top #(parameter integer ENGINES=16, BLOCKS=8)(
         for(i=0;i<8;i=i+1) begin: ranks
             assign prefix[i+1]=prefix[i]+{2'b0,mask[i]};
         end
-        // Fixed one-hot rank selectors, shared across the eight blocks.
-        // No variable-index barrel shifter or integer-wide rank accumulator.
+        // Fixed one-hot rank decode, then encode compact {valid,index}.
+        // Selection is shared between the blocks, and the local mux sees
+        // only its own 64-bit bank rather than the complete activation bus.
         wire [63:0] decoded;
+        wire [31:0] compact_indices;
         for(r=0;r<8;r=r+1) begin: rank
             for(i=0;i<8;i=i+1) begin: bit_sel
-                assign decoded[8*r+i]=mask[i] && prefix[i]==r;
+                if(i<r) assign decoded[8*r+i]=1'b0;
+                else assign decoded[8*r+i]=mask[i] && prefix[i]==r;
             end
+            wire [7:0] oh=decoded[8*r+:8];
+            assign compact_indices[4*r+:4]={|oh, |(oh & 8'hf0), |(oh & 8'hcc), |(oh & 8'haa)};
         end
         wire [47:0] enc;
         reg [47:0] enc_reg;
-        reg [63:0] sel_reg;
+        reg [31:0] sel_reg;
         for(k=0;k<4;k=k+1) begin: encode
             booth_encode8 enc0(.weight(wm[40*e+8*k+:8]),.encoded(enc[12*k+:12]));
         end
         always @(posedge clk) if(state==PREP) begin
-            enc_reg<=enc; sel_reg<=decoded;
+            enc_reg<=enc; sel_reg<=compact_indices;
         end
-        assign dense[e]=|sel_reg[39:32];
-        wire [31:0] select_group=second ? sel_reg[63:32] : sel_reg[31:0];
+        assign dense[e]=sel_reg[19];
+        wire [15:0] select_group=second ? sel_reg[31:16] : sel_reg[15:0];
         for(b=0;b<BLOCKS;b=b+1) begin: block
             wire [63:0] bank=acts[64*b+:64];
             reg signed [15:0] products[0:3];
             for(k=0;k<4;k=k+1) begin: lane
-                wire [7:0] onehot=select_group[8*k+:8];
-                wire [7:0] selected;
-                for(i=0;i<8;i=i+1) begin: data_bit
-                    wire [7:0] bit_column;
-                    for(r=0;r<8;r=r+1) begin: source_byte
-                        assign bit_column[r]=bank[8*r+i]&onehot[r];
-                    end
-                    assign selected[i]=|bit_column;
-                end
+                wire [3:0] selection=select_group[4*k+:4];
+                wire [7:0] selected=selection[3] ? bank[8*selection[2:0]+:8] : 8'b0;
                 reg signed [7:0] a;
                 wire signed [15:0] product;
                 booth_mul8_lut mul(.encoded(enc_reg[12*k+:12]),.activation(a),.product(product));

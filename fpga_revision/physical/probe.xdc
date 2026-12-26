@@ -1,0 +1,22 @@
+# PYNQ-Z2 example pin assignments, for a timing-only measurement harness.
+# H16 is the actual board's 125 MHz oscillator. The 10 ns analysis target
+# below comes from the historical design; this is NOT a board bitstream.
+set_property PACKAGE_PIN H16 [get_ports clk]
+set_property PACKAGE_PIN D19 [get_ports reset]
+set_property PACKAGE_PIN M20 [get_ports serial_in]
+set_property PACKAGE_PIN M19 [get_ports shift_in]
+set_property PACKAGE_PIN D20 [get_ports start]
+set_property PACKAGE_PIN L20 [get_ports shift_out]
+set_property PACKAGE_PIN R14 [get_ports serial_out]
+set_property PACKAGE_PIN P14 [get_ports ready]
+set_property PACKAGE_PIN N16 [get_ports result_valid]
+set_property IOSTANDARD LVCMOS33 [get_ports clk]
+set_property IOSTANDARD LVCMOS33 [get_ports reset]
+set_property IOSTANDARD LVCMOS33 [get_ports serial_in]
+set_property IOSTANDARD LVCMOS33 [get_ports shift_in]
+set_property IOSTANDARD LVCMOS33 [get_ports start]
+set_property IOSTANDARD LVCMOS33 [get_ports shift_out]
+set_property IOSTANDARD LVCMOS33 [get_ports serial_out]
+set_property IOSTANDARD LVCMOS33 [get_ports ready]
+set_property IOSTANDARD LVCMOS33 [get_ports result_valid]
+create_clock -name clk -period 10.000 [get_ports clk]

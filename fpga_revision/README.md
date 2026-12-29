@@ -1,5 +1,7 @@
 # Four-lane FPGA RTL revision
 
+This page describes the initial shared baseline. The later pipelined `heap` and `heap-local` variants both completed full 16-engine out-of-context implementation at 100 MHz on 29 December 2026. See [the verified results and reports](verification/vivado/README.md). The results below describe the earlier stage, not the final candidates.
+
 This revision keeps the hardware-sharing approach of the original FPGA work: four signed radix-4 Booth multipliers per processing block, time-multiplexed across up to eight selected activation bytes. The historical Vivado projects, source files, reports and the parallel `corrected/` reference are unchanged. The new top uses the Booth encoder and multiplier modules from `corrected/core.v`.
 
 ## Interface
@@ -35,7 +37,7 @@ The testbench checks every mask, signed arithmetic (including the wrap boundary)
 
 For the revision, set the top to `fpga_shared_top` and include only `corrected/core.v` and `fpga_revision/shared_core.sv` as design sources. The historical files contain duplicate module names and must not all be compiled together. The original Vivado constraints and reports do not apply to this new handshaked interface without reviewing the ports and target board/part.
 
-The 512 multipliers in the default RTL are half the 1,024 in the parallel reference; that is an architectural comparison, not a measurement of mapped FPGA resources or power. FPGA-specific synthesis, implementation, timing, utilization and power remain to be measured.
+The 512 multipliers in the default RTL are half the 1,024 in the parallel reference; that is an architectural comparison, not a measurement of mapped FPGA resources or power. FPGA-specific mapping and the initial reduced implementation were evaluated separately below.
 
 
 ## FPGA mapping and routed timing (26 December 2026)
@@ -52,19 +54,19 @@ The [7-series verification run](https://github.com/Lakshana3/optimized_fpga_v_lo
 | CARRY4 | 15,856 | 7,536 |
 | DSP48E1 / BRAM | 0 / 0 | 0 / 0 |
 
-These are the native Yosys hierarchy statistics, not placed utilization. The initial run's secondary JSON counter incorrectly recursed into LUT timing model cells; the workflow was amended to parse the native statistics. The shared estimate is 37.8% below the parallel reference, but still exceeds the target's 53,200 LUTs, so full-array fit has not been demonstrated.
+These are the native Yosys hierarchy statistics, not placed utilization. The initial run's secondary JSON counter incorrectly recursed into LUT timing model cells; the workflow was amended to parse the native statistics. The shared estimate is 37.8% below the parallel reference, but still exceeds the target's 53,200 LUTs, so this initial shared baseline did not demonstrate full-array fit.
 
 The same run placed and routed a **one-engine, eight-block** serial measurement harness (not a deployed board interface) on XC7Z020CLG400-1 using the pinned 2026-12-25 openXC7 and matching OSS CAD suite, seed 42.
 
 - Routed frequency: **36.84 MHz**, fails the 100 MHz target.
 - Reported critical path: **27.14 ns** (7.44 ns logic, 19.70 ns routing).
 - Placed LUT sites: 5,209 / 53,200; FF sites: 1,540 / 106,400; 0 DSP/BRAM.
-- Full-array placement, routing, Vivado timing signoff, board interface, and measured power remain incomplete.
+- Full-array placement and routing were not demonstrated for this initial shared baseline; board interface and measured power remain incomplete.
 
-The workflow deliberately allows timing failure to produce the diagnostic report. Its successful execution is not timing closure. The next step is to reduce the selection and arithmetic logic and introduce pipeline stages while retaining four Booth lanes per block. Recheck functionality and FPGA mapping before attempting the complete array again.
+The workflow deliberately allows timing failure to produce the diagnostic report. Its successful execution is not timing closure. Subsequent [pipelining](pipelined/README.md) and [area optimization](area_optimization/README.md) addressed these limitations while retaining four Booth lanes per block.
 
 If Vivado is installed, run the provided out-of-context script:
 ```sh
 vivado -mode batch -source fpga_revision/vivado_ooc.tcl -tclargs xc7z020clg400-1 16 8
 ```
-This script has not been executed here.
+The shared 1x8 Vivado run is summarized in the [pipelined revision notes](pipelined/README.md).

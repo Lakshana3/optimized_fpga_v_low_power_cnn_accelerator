@@ -18,12 +18,12 @@ The multiplier generates one's-complement signed Booth rows, folds negative-digi
 | Reduced placed FF sites, including harness | 1,540 | 2,829 | 2,807 |
 
 Both pipeline iterations passed 65,536 signed Booth tests, 74,240 block checks, 66,048 reference comparisons, 580 transactions, 646 stall cycles, eight reset cases and structural checks for 512 multipliers and 64 encoders.
-The first version is retained as the recommended full-array candidate because it has the lower hierarchical mapping estimate and satisfies the reduced 100 MHz timing target. Iteration 2 tried compact index selection and sign-extension elimination and remains in Git history; the smaller placed result is for the flattened reduced harness only.
+The first version was retained as the baseline for subsequent area experiments because it has the lower hierarchical mapping estimate and satisfies the reduced 100 MHz timing target. Iteration 2 tried compact index selection and sign-extension elimination and remains in Git history; the smaller placed result is for the flattened reduced harness only.
 
 - [Iteration 1 run](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/51906930667) (commit `d04b5027ddb0cd79b722a8d1351ba28542d04681`).
 - [Iteration 2 run](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/51907219817) (commit `dbc060e444e247195b2ff0af2d42b7a3448a14d0`).
 
-The user's preceding Vivado 2024.2 out-of-context shared baseline (1x8, no serial harness) routed all 5,139 routable nets, 4,331 LUTs, 844 FFs; WNS -5.881 ns, TNS -863.753 ns, 261 setup violations, 0 hold violations, 0.176 W vectorless estimated power. Do not compare these figures directly with the openXC7 harness. New Vivado verification is pending. The full array estimate still exceeds 53,200 device LUTs; full-array fit, routed timing signoff, board interface and power advantage are not established.
+The user's preceding Vivado 2024.2 out-of-context shared baseline (1x8, no serial harness) routed all 5,139 routable nets, 4,331 LUTs, 844 FFs; WNS -5.881 ns, TNS -863.753 ns, 261 setup violations, 0 hold violations, 0.176 W vectorless estimated power. Do not compare these figures directly with the openXC7 harness. Later Vivado runs of the pipeline baseline passed internal 100 MHz post-route timing at 1x8, 4x8 and 8x8 (3,694, 14,596 and 29,652 routed LUTs respectively). The full 16x8 pipeline baseline synthesized to 62,243 LUTs, above the 53,200-LUT capacity. Subsequent `heap` and `heap-local` variants both fit and routed at 100 MHz; see the [verified comparison and report archive](../verification/vivado/README.md).
 
 ## Reproduce in Vivado
 
@@ -31,4 +31,4 @@ From the repository root, run:
 ```sh
 vivado -mode batch -source fpga_revision/pipelined/vivado_ooc.tcl -tclargs xc7z020clg400-1 1 8
 ```
-Reports go to `fpga_revision/pipelined/vivado_reports/xc7z020clg400-1_1x8/`. The script is adapted from the already executed baseline flow but this new top has not been tested in Vivado. Check timing and utilization before scaling.
+Reports go to `fpga_revision/pipelined/vivado_reports/xc7z020clg400-1_1x8/`. The script was used for the reduced Vivado configurations. For the full 16x8 use the area variants in the linked comparison.

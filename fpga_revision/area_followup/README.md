@@ -13,3 +13,7 @@ Run full synthesis first, then attempt route only if area permits:
 exec vivado -mode batch -source fpga_revision/area_followup/vivado_ooc.tcl -tclargs xc7z020clg400-1 16 8 heap-acc synth
 ```
 Replace heap-acc with heap-local to compare; final arg route requests placement and routing. Results are isolated. No board-level timing claim.
+
+## Verified heap-local result (29 Dec 2026)
+
+The full 16x8 `heap-local` variant placed and routed in Vivado at 100 MHz: 50,746 LUTs, 13,279 slices, +0.361 ns WNS, +0.108 ns WHS, no routing errors. It has better setup margin than `heap`, although the latter consumes fewer resources and has lower estimated power. See the [complete comparison and reports](../verification/vivado/README.md).

@@ -1,4 +1,4 @@
-# Full-array area experiments (development branch only)
+# Full-array area experiments
 
 The previously verified `pipelined/` RTL remains intact at e25d62f066b58da505443bd13736649ef062fa2d; these variants are independent experiments, not final replacements.
 
@@ -34,3 +34,7 @@ exec vivado -mode batch -source fpga_revision/area_optimization/vivado_ooc.tcl -
 Change variant to a candidate above. The final argument is `synth` or `route`. Reports are isolated by configuration, variant and mode. Routing is optional and guarded by post-optimization LUT capacity. The clock is 10 ns; boundary and clock-source constraints are intentionally not claimed as complete board signoff.
 
 GitHub Actions checks exhaustive Booth products, all 580 array transactions and hierarchy, then compares full hierarchical and reduced flattened XC7 mappings. These Yosys estimates do not establish Vivado fit or timing closure.
+
+## Verified heap result (29 Dec 2026)
+
+The full 16x8 `heap` variant placed and routed in Vivado at 100 MHz: 50,088 LUTs, 13,231 slices, +0.082 ns WNS, +0.109 ns WHS, no routing errors. It has lower vectorless estimated power than `heap-local` (0.462 W vs 0.653 W), but a narrower timing margin. See the [complete comparison and reports](../verification/vivado/README.md).

@@ -64,9 +64,13 @@ Both full-array variants (16 engines, 128 processing blocks, 512 physical shared
 | Slices | 13,231 (99.48%) | 13,279 (99.84%) |
 | Setup / hold slack | +0.082 / +0.109 ns | +0.361 / +0.108 ns |
 | Routing errors | 0 | 0 |
+| DRC errors / warnings | 0 / 1 | 0 / 1 |
+| Methodology warnings reported | 1,000 | 1,000 |
 | Estimated on-chip power | 0.462 W | 0.653 W |
 
 The heap variant uses fewer resources and has lower estimated power; heap-local provides greater setup margin. Both meet the specified internal 100 MHz timing constraints with no DSP or block RAM use. These are out-of-context implementation results, not board measurements: external I/O timing is unspecified and the power estimates are vectorless (medium confidence). The near-full slice utilization also limits room for a host interface.
+
+Post-route DRC and methodology reports (29 December 2026) show no DRC errors or critical warnings. Both variants report one ZPS7-1 warning (PS7 block absent) and 1,000 TIMING-18 warnings (missing external I/O delays). These are standalone accelerator implementation limitations to address during board integration; a full Zynq system, bitstream and hardware test are not demonstrated.
 
 See the [full comparison, reproducible commands, functional verification and archived reports](fpga_revision/verification/vivado/README.md).
 

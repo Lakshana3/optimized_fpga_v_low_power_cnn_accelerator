@@ -1,0 +1,94 @@
+# FPGA implementation results — December 2026
+
+This is the verification record for the later FPGA optimization of the 2025 M.E. academic design. Original RTL, testbenches, project reports, and the parallel reference are retained in their existing paths. The verified versions are the `heap` and `heap-local` candidates, not the original historical Vivado project.
+
+## Design and test configuration
+
+- Vivado 2024.2 (build 5239630), XC7Z020-CLG400-1, 10 ns clock period, out-of-context synthesis and implementation.
+- 16 engines, 8 processing blocks per engine, 128 blocks, 4 signed 8x8 radix-4 Booth lanes per block (512 lanes), 64 shared weight encoders.
+- Masked activations in ascending index order; weight rank modulo four. 18-bit modular signed result. Ready/valid interface, one outstanding transaction, 6/7 edges from acceptance to valid for sparse/dense input. Reset, input isolation and output backpressure tested.
+- `heap`: sign-corrected Booth partial-product compressor, clock-enabled intermediate pipeline.
+- `heap-local`: same compressor, gated partial operand, free-running intermediate stages and engine-local issue/select/output controls. Neither uses DSP48 or block RAM.
+
+The uploaded generated `candidate.sv` snapshots were checked against the branch source (line ending normalization and removal of the generated define header only). Source commit: `a2e227cb6f305000618f53b86333286c4570f726`. Both matched.
+ 
+| Variant | RTL source | Defines | Git blob SHA |
+| --- | --- | --- | --- |
+| Heap | [area_optimization/core.sv](../../area_optimization/core.sv) | AREA_HEAP | `a52d5839e0370fbc80d81d6f251068623c4cfbf9` |
+| Heap-local | [area_followup/core.sv](../../area_followup/core.sv) | AREA_HEAP, AREA_ACC, AREA_CTRL, AREA_LOCAL_ISSUE | `3f67e75a370c25ccdfed98091690519a588f40a7` |
+
+SHA-256 of the uploaded generated snapshots (unmodified): heap `b95ddaa6648be05f18070115727d1335f88cf9de344d40ff8e7fdadbdfb5d77a`; heap-local `3a377be70fca8bd79bf4628fae743beca8858e2b609659e462ff0768f9718c11`. The generated snapshots are not duplicated as design sources in this archive.
+
+## Full-array Vivado synthesis (same device and clock)
+
+| Metric | Baseline | Heap | Heap-local |
+| --- | ---: | ---: | ---: |
+| LUTs | 62,243 | 50,392 | 51,052 |
+| LUT utilization | 117.00% | 94.72% | 95.96% |
+| LUT reduction vs baseline | — | 19.04% | 17.98% |
+| Slice registers | 26,013 | 26,013 | 26,078 |
+| CARRY4 | 4,608 | 4,608 | 4,608 |
+| WNS / WHS (ns) | +4.889 / +0.256 | +4.788 / +0.256 | +4.788 / +0.256 |
+| DSP / BRAM | 0 / 0 | 0 / 0 | 0 / 0 |
+
+The 28 December baseline is over capacity at synthesis and was not routed. The 29 December heap and heap-local route runs reproduced their preceding synthesis results.
+
+## Final post-route comparison (29 December 2026)
+
+| Metric | Heap | Heap-local |
+| --- | ---: | ---: |
+| LUTs | 50,088 (94.15%) | 50,746 (95.39%) |
+| Slice registers | 26,013 (24.45%) | 26,078 (24.51%) |
+| Slices | 13,231 (99.48%) | 13,279 (99.84%) |
+| Unused LUTs / slices | 3,112 / 69 | 2,454 / 21 |
+| CARRY4 | 4,608 | 4,608 |
+| WNS (ns) | +0.082 | +0.361 |
+| WHS (ns) | +0.109 | +0.108 |
+| TNS / THS (ns) | 0 / 0 | 0 / 0 |
+| Setup / hold failing endpoints | 0 / 0 | 0 / 0 |
+| Worst pulse-width slack (ns) | +4.020 | +4.500 |
+| Routable nets fully routed | 62,972 / 62,972 | 63,621 / 63,621 |
+| Routing errors | 0 | 0 |
+| Estimated dynamic power (W) | 0.354 | 0.541 |
+| Estimated static power (W) | 0.108 | 0.111 |
+| Estimated total on-chip power (W) | 0.462 | 0.653 |
+
+Both meet specified 100 MHz internal timing constraints. Heap uses 658 fewer LUTs and has approximately 29.25% lower estimated total power than heap-local. Heap-local has 0.279 ns more setup slack. Use heap-local as the timing-closure reference; use heap as the lower-area, lower-estimated-power alternative. Component power totals may differ from the rounded total.
+
+The critical path for heap is a global product-register enable (9.665 ns data path, 0.518 logic, 9.147 routing); heap-local's is an activation register to a lane activation register (9.584 ns data path, 0.642 logic, 8.942 routing). The critical path shifted away from the global enable. Routing dominates both.
+
+## Functional and FPGA mapping verification
+
+Each of the two selected candidates passed exhaustive signed Booth tests (65,536 products), 580 full-array transactions, 74,240 independent block comparisons, 66,048 parallel-reference comparisons, 646 stalled cycles, eight reset cases and structural checks for 512 multipliers and 64 encoders. All compared candidate jobs also passed functional tests.
+
+- [First optimization sweep](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/52240462431).
+- [Follow-up accumulator and local control sweep](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/52241125679).
+- [Reduced openXC7 routed probes](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/52241364725) (1x8 serial measurement harness, seed 42; heap-control 119.59 MHz, heap-local 102.76 MHz; not the full-array Vivado design).
+
+The full-array Yosys hierarchy estimates (66,629 baseline, 57,768 heap, 55,023 heap-local) are not physical Vivado LUT counts; the actual Vivado comparison above takes precedence.
+
+## Reproduce
+
+Use the repository root with a short path without spaces. In Vivado Tcl Console:
+
+```tcl
+exec vivado -mode batch -source fpga_revision/area_optimization/vivado_ooc.tcl -tclargs xc7z020clg400-1 16 8 baseline synth
+exec vivado -mode batch -source fpga_revision/area_optimization/vivado_ooc.tcl -tclargs xc7z020clg400-1 16 8 heap route
+exec vivado -mode batch -source fpga_revision/area_followup/vivado_ooc.tcl -tclargs xc7z020clg400-1 16 8 heap-local route
+```
+
+Use only the design sources selected by the scripts: `corrected/core.v` and the relevant candidate core. Do not compile the historical files or both variants together (duplicate module names). Generated run files are separate from the report archive. The Tcl scripts preserve separate configurations and guard against placement when post-optimization LUT usage exceeds device capacity. Results can vary with tool release or implementation options.
+
+## Evidence
+
+- [Baseline synthesis](baseline_16x8_synth/): 28 Dec 2026, synthesis and clock constraint.
+- [Heap full implementation](heap_16x8_route/): synthesis, optimization, placement, routing, final timing, utilization, power and clock constraint.
+- [Heap-local full implementation](heap-local_16x8_route/): same set of reports.
+
+The archived reports are copies of the uploaded Vivado text reports. Only local Windows directory prefixes and computer name were replaced with `<repo-root>` and `<local-host>` respectively; technical values and report text are preserved. [SHA-256 manifest](report_manifest.tsv) records the original uploaded filenames, original and archived checksums. The user's original files are unchanged. No checkpoint, bitstream, or additional report is represented as archived unless it is actually in these folders.
+
+## Scope and remaining work
+
+- Out-of-context core timing only. No external input delay for 1,155 input ports or output delay for 2,306 output ports; physical clock-source location not set by the script. No board-level timing, DRC/methodology signoff, bitstream or board test is claimed. Internally unconstrained endpoints and no-clock endpoints are zero.
+- Power is Vivado's vectorless estimate (medium confidence); not measured hardware power or energy per inference. Compare simulation-derived activity for identical workload, transaction rate and clock to validate power trade-offs.
+- The core has extremely high slice utilization; a board interface (e.g. serialized/AXI data transport) requires additional logic. For a real board demonstration, use a smaller engine configuration or a larger device, then add clock/reset/IO constraints and validate timing, DRC, and function.

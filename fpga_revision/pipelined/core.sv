@@ -1,0 +1,149 @@
+`timescale 1ns/1ps
+// Signed 8x8 radix-4 Booth: one's-complement rows and a shared correction sum.
+// All intermediate arithmetic is modulo 2^16, which preserves the full signed product.
+module booth_mul8_lut(input wire [11:0] encoded,
+    input wire signed [7:0] activation, output wire signed [15:0] product);
+    function [8:0] row(input [2:0] digit, input [7:0] a);
+        reg [8:0] m;
+        begin
+            m=({9{digit[0]}} & {a[7],a}) |
+              ({9{digit[1] & ~digit[0]}} & {a,1'b0});
+            row=m ^ {9{digit[2]}};
+        end
+    endfunction
+    wire [8:0] p0=row(encoded[2:0],activation);
+    wire [8:0] p1=row(encoded[5:3],activation);
+    wire [8:0] p2=row(encoded[8:6],activation);
+    wire [8:0] p3=row(encoded[11:9],activation);
+    // Constant shifts, with sign extension. Corrections occupy unused low bits
+    // in the following rows; the last correction is a separate one-hot term.
+    wire [15:0] r0={{7{p0[8]}},p0};
+    wire [15:0] r1={{5{p1[8]}},p1,1'b0,encoded[2]};
+    wire [15:0] r2={{3{p2[8]}},p2,1'b0,encoded[5],2'b0};
+    wire [15:0] r3={p3[8],p3,1'b0,encoded[8],4'b0};
+    wire [15:0] correction={9'b0,encoded[11],6'b0};
+    // Explicit carry-save reduction, followed by one carry-propagating adder.
+    wire [15:0] s0=r0^r1^r2;
+    wire [15:0] c0=((r0&r1)|(r0&r2)|(r1&r2))<<1;
+    wire [15:0] s1=s0^c0^r3;
+    wire [15:0] c1=((s0&c0)|(s0&r3)|(c0&r3))<<1;
+    wire [15:0] s2=s1^c1^correction;
+    wire [15:0] c2=((s1&c1)|(s1&correction)|(c1&correction))<<1;
+    assign product=s2+c2;
+endmodule
+
+// Same packed data contract as fpga_shared_top. Four physical lanes per block.
+// One outstanding array transaction; dense groups issue on consecutive edges.
+module fpga_pipelined_top #(parameter integer ENGINES=16, BLOCKS=8)(
+    input wire clk, reset, in_valid,
+    output wire in_ready,
+    input wire [40*ENGINES-1:0] weight_mask,
+    input wire [64*BLOCKS-1:0] activations,
+    output wire out_valid, input wire out_ready,
+    output wire [18*ENGINES*BLOCKS-1:0] results
+);
+    localparam [2:0] IDLE=0, PREP=1, ISSUE0=2, ISSUE1=3, DRAIN=4, OUTPUT=5;
+    reg [2:0] state;
+    reg [40*ENGINES-1:0] wm;
+    reg [64*BLOCKS-1:0] acts;
+    wire [ENGINES-1:0] dense;
+    wire issue=state==ISSUE0 || state==ISSUE1;
+    wire second=state==ISSUE1;
+    wire last=second || !(|dense);
+    reg [3:0] v, last_tag, second_tag;
+    assign in_ready=!reset && state==IDLE;
+    assign out_valid=!reset && state==OUTPUT;
+    // Valid and group tags move with the selected activations, products,
+    // pair sums and group sum. Reset flushes all in-flight groups.
+    always @(posedge clk or posedge reset) begin
+        if(reset) begin
+            state<=IDLE; v<=0; last_tag<=0; second_tag<=0;
+        end else begin
+            v<={v[2:0],issue};
+            last_tag<={last_tag[2:0],last};
+            second_tag<={second_tag[2:0],second};
+            case(state)
+                IDLE: if(in_valid) state<=PREP;
+                PREP: state<=ISSUE0;
+                ISSUE0: state<=(|dense) ? ISSUE1 : DRAIN;
+                ISSUE1: state<=DRAIN;
+                DRAIN: if(v[3] && last_tag[3]) state<=OUTPUT;
+                OUTPUT: if(out_ready) state<=IDLE;
+                default: state<=IDLE;
+            endcase
+        end
+    end
+    // Data registers need no reset: only an accepted transaction and its valid
+    // tags can reach the externally visible, resettable result registers.
+    always @(posedge clk) if(in_ready && in_valid) begin
+        wm<=weight_mask; acts<=activations;
+    end
+    genvar e,b,k,i,r;
+    generate for(e=0;e<ENGINES;e=e+1) begin: engine
+        wire [7:0] mask=wm[40*e+32+:8];
+        wire [2:0] prefix[0:8];
+        assign prefix[0]=0;
+        for(i=0;i<8;i=i+1) begin: ranks
+            assign prefix[i+1]=prefix[i]+{2'b0,mask[i]};
+        end
+        // Fixed one-hot rank selectors, shared across the eight blocks.
+        // No variable-index barrel shifter or integer-wide rank accumulator.
+        wire [63:0] decoded;
+        for(r=0;r<8;r=r+1) begin: rank
+            for(i=0;i<8;i=i+1) begin: bit_sel
+                assign decoded[8*r+i]=mask[i] && prefix[i]==r;
+            end
+        end
+        wire [47:0] enc;
+        reg [47:0] enc_reg;
+        reg [63:0] sel_reg;
+        for(k=0;k<4;k=k+1) begin: encode
+            booth_encode8 enc0(.weight(wm[40*e+8*k+:8]),.encoded(enc[12*k+:12]));
+        end
+        always @(posedge clk) if(state==PREP) begin
+            enc_reg<=enc; sel_reg<=decoded;
+        end
+        assign dense[e]=|sel_reg[39:32];
+        wire [31:0] select_group=second ? sel_reg[63:32] : sel_reg[31:0];
+        for(b=0;b<BLOCKS;b=b+1) begin: block
+            wire [63:0] bank=acts[64*b+:64];
+            reg signed [15:0] products[0:3];
+            for(k=0;k<4;k=k+1) begin: lane
+                wire [7:0] onehot=select_group[8*k+:8];
+                wire [7:0] selected;
+                for(i=0;i<8;i=i+1) begin: data_bit
+                    wire [7:0] bit_column;
+                    for(r=0;r<8;r=r+1) begin: source_byte
+                        assign bit_column[r]=bank[8*r+i]&onehot[r];
+                    end
+                    assign selected[i]=|bit_column;
+                end
+                reg signed [7:0] a;
+                wire signed [15:0] product;
+                booth_mul8_lut mul(.encoded(enc_reg[12*k+:12]),.activation(a),.product(product));
+                always @(posedge clk) begin
+                    if(issue) a<=selected;
+                    if(v[0]) products[k]<=product;
+                end
+            end
+            reg signed [16:0] pair0,pair1;
+            reg signed [17:0] group_sum,partial;
+            reg [17:0] result;
+            wire signed [18:0] total=$signed(partial)+$signed(group_sum);
+            always @(posedge clk) begin
+                if(v[1]) begin
+                    pair0<=$signed(products[0])+$signed(products[1]);
+                    pair1<=$signed(products[2])+$signed(products[3]);
+                end
+                if(v[2]) group_sum<=$signed(pair0)+$signed(pair1);
+                if(v[3] && !last_tag[3]) partial<=group_sum;
+            end
+            always @(posedge clk or posedge reset) begin
+                if(reset) result<=0;
+                else if(v[3] && last_tag[3])
+                    result<=second_tag[3] ? total[17:0] : group_sum;
+            end
+            assign results[18*(e*BLOCKS+b)+:18]=result;
+        end
+    end endgenerate
+endmodule

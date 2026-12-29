@@ -1,0 +1,54 @@
+name: FPGA full-array area experiments
+on:
+  push:
+    branches: [fix/fpga-hardware-sharing]
+    paths: ['fpga_revision/area_optimization/**', '.github/workflows/fpga-area.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    name: Area candidate (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {variant: baseline, flags: '', core: fpga_revision/pipelined/core.sv}
+          - {variant: heap, flags: '-DAREA_HEAP', core: fpga_revision/area_optimization/core.sv}
+          - {variant: select, flags: '-DAREA_SELECT', core: fpga_revision/area_optimization/core.sv}
+          - {variant: control, flags: '-DAREA_CTRL', core: fpga_revision/area_optimization/core.sv}
+          - {variant: heap-control, flags: '-DAREA_HEAP -DAREA_CTRL', core: fpga_revision/area_optimization/core.sv}
+          - {variant: combined, flags: '-DAREA_HEAP -DAREA_SELECT -DAREA_CTRL', core: fpga_revision/area_optimization/core.sv}
+    env:
+      CORE: ${{ matrix.core }}
+      FLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog yosys
+      - name: Verify all signed products and full-array transactions
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          yosys -V | tee reports/version.txt
+          iverilog -g2012 $FLAGS -s tb_booth_lut_exhaustive -o /tmp/booth corrected/core.v "$CORE" fpga_revision/pipelined/tb.sv
+          vvp /tmp/booth | tee reports/booth.txt
+          iverilog -g2012 $FLAGS -s tb_pipelined -o /tmp/tb corrected/core.v corrected/fpga_wrapper.v "$CORE" fpga_revision/pipelined/tb.sv
+          vvp /tmp/tb | tee reports/regression.txt
+          yosys -Q -p "read_verilog -sv $FLAGS corrected/core.v $CORE; hierarchy -check -top fpga_pipelined_top; select -assert-count 512 t:booth_mul8_lut; select -assert-count 64 t:booth_encode8; proc; check -assert; stat" > reports/hierarchy.log 2>&1
+          echo "HIERARCHY PASS: 512 Booth multipliers; 64 encoders"
+      - name: Full 16x8 XC7 hierarchy mapping
+        run: |
+          yosys -Q -p "read_verilog -sv $FLAGS corrected/core.v $CORE; synth_xilinx -family xc7 -top fpga_pipelined_top -noiopad -noclkbuf; check -assert; stat -tech xilinx" > reports/full.log 2>&1
+          python3 fpga_revision/area_optimization/summarize.py reports/full.log full | tee reports/full.txt
+      - name: Flattened 1x8 XC7 mapping
+        run: |
+          yosys -Q -p "read_verilog -sv $FLAGS corrected/core.v $CORE; hierarchy -check -top fpga_pipelined_top -chparam ENGINES 1 -chparam BLOCKS 8; synth_xilinx -family xc7 -top fpga_pipelined_top -flatten -noiopad -noclkbuf; check -assert; stat -tech xilinx" > reports/flat.log 2>&1
+          python3 fpga_revision/area_optimization/summarize.py reports/flat.log flat | tee reports/flat.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: area-${{ matrix.variant }}
+          path: reports/

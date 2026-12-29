@@ -36,7 +36,9 @@ The clock period represents the design constraint specified in the original [XDC
 |---|---|
 | [latest/](latest/) | Latest original RTL, testbench and timing constraints |
 | [older_ver/](older_ver/) | Earlier design iterations and Vivado source-directory layouts |
-| [corrected/](corrected/) | December 2026 RTL reference revision and verification |
+| [corrected/](corrected/) | December 2026 parallel RTL reference and verification |
+| [fpga_revision/](fpga_revision/) | Shared and pipelined FPGA RTL revisions, optimization experiments and Vivado scripts |
+| [Implementation reports](fpga_revision/verification/vivado/) | Full-array Vivado timing, utilization, routing and estimated power evidence |
 
 The original supporting files are organized by purpose:
 
@@ -49,7 +51,24 @@ The original supporting files are organized by purpose:
 
 The [RTL reference revision](corrected/README.md) passed [33,024 block comparisons](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/50462619996) using Icarus Verilog, covering all mask values, per-engine input variations and signed overflow behaviour.
 
-Vivado synthesis, FPGA implementation and updated timing and power measurements for this revision remain pending.
+The parallel reference is distinct from the later four-lane FPGA revisions. The latter retain the original hardware-sharing approach and use four physical Booth multiplier lanes per processing block.
+
+## FPGA implementation results — December 2026
+
+Both full-array variants (16 engines, 128 processing blocks, 512 physical shared Booth multiplier lanes) were synthesized, placed and routed in Vivado 2024.2 on the XC7Z020-CLG400-1 at a 10 ns clock period. The original academic RTL and reports are retained separately.
+
+| Post-route metric | Heap | Heap-local |
+|---|---:|---:|
+| LUTs | 50,088 (94.15%) | 50,746 (95.39%) |
+| Flip-flops | 26,013 | 26,078 |
+| Slices | 13,231 (99.48%) | 13,279 (99.84%) |
+| Setup / hold slack | +0.082 / +0.109 ns | +0.361 / +0.108 ns |
+| Routing errors | 0 | 0 |
+| Estimated on-chip power | 0.462 W | 0.653 W |
+
+The heap variant uses fewer resources and has lower estimated power; heap-local provides greater setup margin. Both meet the specified internal 100 MHz timing constraints with no DSP or block RAM use. These are out-of-context implementation results, not board measurements: external I/O timing is unspecified and the power estimates are vectorless (medium confidence). The near-full slice utilization also limits room for a host interface.
+
+See the [full comparison, reproducible commands, functional verification and archived reports](fpga_revision/verification/vivado/README.md).
 
 ## Tools
 

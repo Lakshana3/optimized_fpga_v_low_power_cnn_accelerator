@@ -1,0 +1,41 @@
+name: FPGA SAIF workload smoke test
+on:
+  push:
+    branches: [fix/fpga-saif-power]
+    paths:
+      - 'fpga_revision/power_saif/**'
+      - '.github/workflows/fpga-saif-workload.yml'
+permissions:
+  contents: read
+jobs:
+  workload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        variant: [heap, heap-local]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Verify identical workload and arithmetic on RTL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/saif-smoke
+          if [[ "${{ matrix.variant }}" == "heap" ]]; then
+            src=fpga_revision/area_optimization/core.sv
+            defs=(AREA_HEAP)
+          else
+            src=fpga_revision/area_followup/core.sv
+            defs=(AREA_HEAP AREA_ACC AREA_CTRL AREA_LOCAL_ISSUE)
+          fi
+          candidate=/tmp/saif-smoke/candidate.sv
+          for def in "${defs[@]}"; do printf '`define %s\n' "$def"; done > "$candidate"
+          cat "$src" >> "$candidate"
+          iverilog -g2012 -s tb_power -o /tmp/saif-smoke/sim corrected/core.v "$candidate" fpga_revision/power_saif/tb_power.sv
+          cd /tmp/saif-smoke
+          vvp sim
+          cat workload_summary.txt
+          grep -F 'PASS: 72 total transactions, 64 measured, 9216 block comparisons' workload_summary.txt
+          grep -F 'active mask bits 0/2/4/8: 16/16/16/16' workload_summary.txt

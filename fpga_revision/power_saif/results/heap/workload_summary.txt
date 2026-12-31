@@ -1,0 +1,3 @@
+PASS: 72 total transactions, 64 measured, 9216 block comparisons
+100 MHz; 12 clocks/transaction; active mask bits 0/2/4/8: 16/16/16/16
+Seed=31415926; measurement start=1169 ns; duration=7680 ns; completed=8850 ns

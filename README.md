@@ -66,9 +66,12 @@ Both full-array variants (16 engines, 128 processing blocks, 512 physical shared
 | Routing errors | 0 | 0 |
 | DRC errors / warnings | 0 / 1 | 0 / 1 |
 | Methodology warnings reported | 1,000 | 1,000 |
-| Estimated on-chip power | 0.462 W | 0.653 W |
+| Vectorless on-chip power estimate | 0.462 W | 0.653 W |
+| SAIF-based on-chip power estimate | 0.379 W | 0.440 W |
+| SAIF net mapping | 44.49% | 46.92% |
+| Post-route functional comparisons | 9,216 passed | 9,216 passed |
 
-The heap variant uses fewer resources and has lower estimated power; heap-local provides greater setup margin. Both meet the specified internal 100 MHz timing constraints with no DSP or block RAM use. These are out-of-context implementation results, not board measurements: external I/O timing is unspecified and the power estimates are vectorless (medium confidence). The near-full slice utilization also limits room for a host interface.
+The heap variant uses fewer resources and has lower estimated power; heap-local provides greater setup margin. Both meet the specified internal 100 MHz timing constraints with no DSP or block RAM use. These are out-of-context implementation results, not board measurements: external I/O timing is unspecified. The 31 December 2026 post-route functional simulations used identical synthetic mixed-sparsity workloads and reported 13.86% lower estimated total on-chip power for heap than heap-local (both High confidence in Vivado). Unmatched nets still use estimated activity; see [activity-based power analysis and reports](fpga_revision/power_saif/README.md). The near-full slice utilization also limits room for a host interface.
 
 Post-route DRC and methodology reports (29 December 2026) show no DRC errors or critical warnings. Both variants report one ZPS7-1 warning (PS7 block absent) and 1,000 TIMING-18 warnings (missing external I/O delays). These are standalone accelerator implementation limitations to address during board integration; a full Zynq system, bitstream and hardware test are not demonstrated.
 

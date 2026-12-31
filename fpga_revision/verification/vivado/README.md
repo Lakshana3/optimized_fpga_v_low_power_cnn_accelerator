@@ -51,11 +51,11 @@ The 28 December baseline is over capacity at synthesis and was not routed. The 2
 | Routing errors | 0 | 0 |
 | DRC errors / critical warnings / warnings | 0 / 0 / 1 | 0 / 0 / 1 |
 | Methodology warnings reported | 1,000 | 1,000 |
-| Estimated dynamic power (W) | 0.354 | 0.541 |
-| Estimated static power (W) | 0.108 | 0.111 |
-| Estimated total on-chip power (W) | 0.462 | 0.653 |
+| Vectorless estimated dynamic power (W) | 0.354 | 0.541 |
+| Vectorless estimated static power (W) | 0.108 | 0.111 |
+| Vectorless estimated total on-chip power (W) | 0.462 | 0.653 |
 
-Both meet specified 100 MHz internal timing constraints. Heap uses 658 fewer LUTs and has approximately 29.25% lower estimated total power than heap-local. Heap-local has 0.279 ns more setup slack. Use heap as the primary lower-area, lower-estimated-power variant and heap-local as the timing-margin alternative. The relative power advantage remains provisional until realistic activity-based estimation. Component power totals may differ from the rounded total.
+Both meet specified 100 MHz internal timing constraints. Heap uses 658 fewer LUTs and has approximately 29.25% lower estimated total power than heap-local. Heap-local has 0.279 ns more setup slack. Use heap as the primary lower-area, lower-estimated-power variant and heap-local as the timing-margin alternative. The 31 December matched synthetic workload comparison below gives a 13.86% lower SAIF-based estimate for heap. Component power totals may differ from the rounded total.
 
 The critical path for heap is a global product-register enable (9.665 ns data path, 0.518 logic, 9.147 routing); heap-local's is an activation register to a lane activation register (9.584 ns data path, 0.642 logic, 8.942 routing). The critical path shifted away from the global enable. Routing dominates both.
 
@@ -75,6 +75,23 @@ The only reported DRC rule is ZPS7-1: the standalone accelerator does not instan
 - Heap-local: [DRC](heap-local_16x8_route/drc.rpt), [methodology](heap-local_16x8_route/methodology.rpt).
 
 The first uploaded heap-local DRC report was generated without a design netlist (project checks only) and is not used as routed-design evidence. The valid rerun is archived instead.
+
+## Activity-based power verification (31 December 2026)
+
+Both routed checkpoints were simulated at 100 MHz with the same deterministic mixed-sparsity workload: eight warm-up transactions and 64 measured transactions in 7.680 us, one transaction every 12 clocks, equal numbers of 0/2/4/8 active mask bits. Both passed 9,216 independent block comparisons including warm-up. The activity file was imported into each original routed checkpoint.
+
+| Metric | Heap | Heap-local |
+| --- | ---: | ---: |
+| SAIF-based total on-chip power (W) | 0.379 | 0.440 |
+| Dynamic power (W) | 0.272 | 0.332 |
+| Device static power (W) | 0.107 | 0.108 |
+| Clock power (W) | 0.042 | 0.098 |
+| Matched design nets | 47,127 / 105,922 (44.49%) | 50,015 / 106,605 (46.92%) |
+| Vivado confidence | High | High |
+
+Heap's estimated total power is 13.86% lower under this specific workload. The clock power difference is the largest component difference; it is consistent with differences in pipeline enable/clock activity, not proof of a single causal mechanism. The incomplete direct net mapping (both below 50%) means Vivado estimates activity for unmatched nets. Functional netlist simulation omits delay-induced switching effects, so this is not measured board power or a universal energy-per-inference claim.
+
+See the [SAIF testbench, reproducible commands, detailed comparison and archived reports](../../power_saif/README.md).
 
 ## Functional and FPGA mapping verification
 
@@ -109,5 +126,5 @@ The archived reports are copies of the uploaded Vivado text reports. Only local 
 ## Scope and remaining work
 
 - Out-of-context core timing only. No external input delay for 1,155 input ports or output delay for 2,306 output ports; physical clock-source location not set by the script. Post-route DRC and methodology reports have been reviewed; the PS7 and I/O delay warnings remain. No board-level timing or full system signoff, bitstream or board test is claimed. Internally unconstrained endpoints and no-clock endpoints are zero.
-- Power is Vivado's vectorless estimate (medium confidence); not measured hardware power or energy per inference. Compare simulation-derived activity for identical workload, transaction rate and clock to validate power trade-offs.
+- Power estimates include both vectorless (Medium confidence) and SAIF-based (High confidence) results. They are not measured hardware power or energy per inference; SAIF used a synthetic workload, partially matched nets and functional simulation without routing delays.
 - The core has extremely high slice utilization; a board interface (e.g. serialized/AXI data transport) requires additional logic. For a real board demonstration, use a smaller engine configuration or a larger device, then add clock/reset/IO constraints and validate timing, DRC, and function.

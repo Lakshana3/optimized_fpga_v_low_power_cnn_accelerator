@@ -47,8 +47,33 @@ For each variant, upload:
 
 Check the SAIF mapping statistics, clock/activity period, power confidence, operating conditions and static/dynamic components before comparing power. Any unannotated signals are still estimated by Vivado. If the mapping is low or asymmetric, investigate before concluding which variant is lower power. Functional netlist simulation does not account for all delay-induced glitches, so these results are still estimates, not board power measurements or post-route timing simulation.
 
-## Status
+## Results (31 December 2026)
 
-Vivado SAIF runs and numerical results pending. No activity-based power advantage is claimed until both reports are reviewed.
+Vivado 2024.2, XC7Z020-CLG400-1, routed checkpoints, typical process, 25 °C ambient, 10 ns clock. Both independently completed the same workload (72 total transactions, 64 measured, 9,216 block comparisons including warm-up).
+
+| Metric | Heap | Heap-local |
+| --- | ---: | ---: |
+| Vectorless on-chip power (W) | 0.462 | 0.653 |
+| SAIF on-chip power (W) | 0.379 | 0.440 |
+| SAIF dynamic power (W) | 0.272 | 0.332 |
+| SAIF static power (W) | 0.107 | 0.108 |
+| SAIF clock power (W) | 0.042 | 0.098 |
+| SAIF slice logic power (W) | 0.111 | 0.119 |
+| SAIF signal power (W) | 0.119 | 0.115 |
+| SAIF junction temperature (°C) | 29.4 | 30.1 |
+| Direct net mapping | 47,127 / 105,922 (44.49%) | 50,015 / 106,605 (46.92%) |
+| Vivado confidence (vectorless / SAIF) | Medium / High | Medium / High |
+
+Heap has 13.86% lower estimated total on-chip power under this matched synthetic workload, compared with 29.25% lower using vectorless estimates. Heap-local retains better setup margin (+0.361 ns vs +0.082 ns); both meet specified internal 100 MHz timing. The largest estimated component difference is clock power. No new RTL changes were made to gather these estimates.
+
+The SAIF mapping coverage is partial; both report High confidence, but Vivado estimates activity for unmatched nets. The simulation is functional rather than timing-annotated, and the stimulus is synthetic rather than a real CNN dataset. These are estimates, not measurements or proof of board-level power or timing.
+
+## Archived evidence
+
+- [Heap reports](results/heap/): [vectorless](results/heap/power_vectorless.rpt), [SAIF-based](results/heap/power_activity.rpt), [functional summary](results/heap/workload_summary.txt), [full mapping report (xz)](results/heap/saif_mapping.rpt.xz).
+- [Heap-local reports](results/heap-local/): [vectorless](results/heap-local/power_vectorless.rpt), [SAIF-based](results/heap-local/power_activity.rpt), [functional summary](results/heap-local/workload_summary.txt), [full mapping report (xz)](results/heap-local/saif_mapping.rpt.xz).
+- [SHA-256 manifest](results/report_manifest.tsv) records every input filename, original checksum, archived checksum and transformation. The original files are unchanged. Power report copies redact only local computer name and local directory prefix. The two large mapping reports are losslessly xz-compressed and retain every original byte after extraction (use 7-Zip, `xz -dk saif_mapping.rpt.xz`, or Python's `lzma` module). The raw workload.saif, routed checkpoint and XSim console log were not supplied and are not archived.
+
+The matching RTL workload also passed the [GitHub Actions smoke tests](https://github.com/Lakshana3/optimized_fpga_v_low_power_cnn_accelerator/actions/runs/52472740406). The [full implementation comparison](../verification/vivado/README.md) retains the earlier Vivado reports and internal timing/DRC evidence.
 
 Command references (Vivado 2024.2): [write_verilog](https://docs.amd.com/r/2024.2-English/ug835-vivado-tcl-commands/write_verilog), [XSim SAIF examples](https://docs.amd.com/r/2024.2-English/ug900-vivado-logic-simulation/Example-SAIF-Tcl-Commands), [read_saif](https://docs.amd.com/r/2024.2-English/ug835-vivado-tcl-commands/read_saif), [switching activity guidance](https://docs.amd.com/r/2024.2-English/ug907-vivado-power-analysis-optimization/Specifying-Switching-Activity-for-Power-Analysis).
